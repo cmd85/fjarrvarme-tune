@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -25,6 +26,13 @@ from .entity import TuneEntity
 class TuneSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
     attrs_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+
+def _next_change(d: dict[str, Any]) -> datetime | None:
+    changes = d.get("plan_changes") or []
+    if not changes:
+        return None
+    return datetime.fromisoformat(changes[0]["time"])
 
 
 def _temp(key: str, value_key: str, *, absolute: bool = True, **kw: Any) -> TuneSensorDescription:
@@ -73,6 +81,18 @@ SENSORS: tuple[TuneSensorDescription, ...] = (
         attrs_fn=lambda d: {"plan": d.get("plan"), "forecast_sources": d.get("stats")},
     ),
     TuneSensorDescription(
+        key="plan",
+        translation_key="plan",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _next_change(d),
+        attrs_fn=lambda d: {
+            "series": d.get("long_plan"),
+            "changes": d.get("plan_changes"),
+            "baseline_curve": d.get("baseline_curve"),
+            "note": "Prognosdriven plan utan återkoppling; verkliga steg kan avvika.",
+        },
+    ),
+    TuneSensorDescription(
         key="recommended_curve",
         translation_key="recommended_curve",
         state_class=SensorStateClass.MEASUREMENT,
@@ -105,6 +125,8 @@ async def async_setup_entry(
 
 class TuneSensor(TuneEntity, SensorEntity):
     entity_description: TuneSensorDescription
+    # Stora listor ska inte fylla databasen
+    _unrecorded_attributes = frozenset({"series", "changes", "plan", "forecast_sources", "note"})
 
     def __init__(self, coordinator: TuneCoordinator, description: TuneSensorDescription) -> None:
         super().__init__(coordinator, description.key)

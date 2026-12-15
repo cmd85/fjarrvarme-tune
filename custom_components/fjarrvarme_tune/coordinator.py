@@ -424,6 +424,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "authority": d.authority if d.authority else self.controller.authority,
             "blocked_by": d.blocked_by,
             "plan": d.plan,
+            "long_plan": d.long_plan,
+            "plan_changes": d.plan_changes,
             "stats": stats,
             "log_only": log_only,
             "last_write": self.controller.last_write.isoformat()

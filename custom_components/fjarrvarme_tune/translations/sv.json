@@ -85,6 +85,9 @@
       "future_outdoor": {
         "name": "Effektiv utetemperatur (prognos)"
       },
+      "plan": {
+        "name": "Nästa planerade kurvändring"
+      },
       "recommended_curve": {
         "name": "Rekommenderad kurva (minus12)"
       },

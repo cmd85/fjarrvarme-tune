@@ -85,6 +85,9 @@
       "future_outdoor": {
         "name": "Effective outdoor temperature (forecast)"
       },
+      "plan": {
+        "name": "Next planned curve change"
+      },
       "recommended_curve": {
         "name": "Recommended curve (minus12)"
       },

@@ -106,6 +106,7 @@ class Params:
     weight_down: float = 0.5
     authority_max: int = 4
     lead_hours: float = 4.0
+    plan_hours: float = 48.0
     gain_ff: float = 0.5
     wind_coef: float = 0.12  # °C lägre "känd" utetemp per m/s vind
     sun_gain: float = 3.0  # °C högre "känd" utetemp vid full sol
@@ -158,6 +159,8 @@ class Decision:
     imbalance: bool = False
     gap: float | None = None
     plan: list[dict[str, Any]] = field(default_factory=list)
+    long_plan: list[dict[str, Any]] = field(default_factory=list)
+    plan_changes: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +449,9 @@ class Controller:
             gap=gap,
             plan=plan,
         )
+        decision.long_plan, decision.plan_changes = self.forecast_plan(
+            inp, slope, authority
+        )
 
         # Översätt till steg på minus12
         if weight < p.min_weight:
@@ -485,6 +491,62 @@ class Controller:
         decision.new_value = inp.curve_baseline + new_delta
         decision.delta = new_delta
         return decision
+
+    def forecast_plan(
+        self, inp: Inputs, slope: float, authority: int
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Prognosdriven plan för kommande timmar.
+
+        Visar vad *prognosen ensam* motiverar (framkoppling, utan återkoppling från
+        innetemperaturen, som inte går att förutsäga). Verkliga steg kan därför avvika.
+        Returnerar (tidsserie per timme, lista med planerade ändringar av minus12).
+        """
+        p = self.params
+        horizon = max(1, int(p.plan_hours))
+        lead = max(1, int(math.ceil(p.lead_hours)))
+        eff_by_k: dict[int, tuple[float, float]] = {}
+        for k in range(1, horizon + lead + 1):
+            when = inp.now + timedelta(hours=k)
+            b = self.blended(inp.forecasts, when)
+            if b is None:
+                break
+            elev = solar_elevation(inp.lat, inp.lon, when)
+            sun = sun_factor(elev, b["cloud"])
+            eff_by_k[k] = (
+                b["temp"],
+                b["temp"] - p.wind_coef * (b["wind"] or 0.0) + p.sun_gain * sun,
+            )
+        series: list[dict[str, Any]] = []
+        changes: list[dict[str, Any]] = []
+        prev = inp.curve_current
+        for k in range(1, horizon + 1):
+            if k not in eff_by_k:
+                break
+            window = [(j, eff_by_k[j][1]) for j in range(k + 1, k + lead + 1) if j in eff_by_k]
+            if not window:
+                break
+            temp, eff = eff_by_k[k]
+            ahead = sum((j - k) * e for j, e in window) / sum(j - k for j, _ in window)
+            weight = curve_weight(temp)
+            if weight < p.min_weight:
+                delta = 0
+            else:
+                s_ff = -p.gain_ff * slope * (ahead - eff)
+                delta = int(clamp(round(s_ff / weight), -authority, authority))
+            value = clamp(inp.curve_baseline + delta, inp.curve_min, inp.curve_max)
+            when = inp.now + timedelta(hours=k)
+            series.append(
+                {
+                    "time": when.isoformat(),
+                    "temp": round(temp, 1),
+                    "eff": round(eff, 1),
+                    "curve": value,
+                }
+            )
+            if value != prev:
+                changes.append({"time": when.isoformat(), "from": prev, "to": value})
+                prev = value
+        return series, changes
 
     # -- delar --------------------------------------------------------------
     @staticmethod

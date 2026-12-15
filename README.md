@@ -77,6 +77,26 @@ Inställningar (kugghjulet på integrationen): följ börvärdet i värmecentral
 temperatur uppe (standard 0,5 °C under målet), högsta nere (standard 2 °C över), vikt mellan zonerna,
 största spann (standard 4 steg), prognoshorisont, framkoppling, vind och sol.
 
+
+## Plan framåt (diagram)
+
+Sensorn **Nästa planerade kurvändring** visar när pluginet nästa gång *väntas* flytta
+`minus12` enligt prognosen. I attributen finns:
+
+- `series`: en post per timme över hela prognoshorisonten (ca 48 h) med prognosticerad
+  utetemperatur, effektiv temperatur (med vind och sol) och planerad `minus12`.
+- `changes`: listan över planerade ändringar, till exempel `40 → 38` klockan 03.
+- `baseline_curve`: din grundkurva.
+
+Planen är **prognosdriven**: den visar vad vädret ensamt motiverar. Pluginets
+återkoppling mot den verkliga innetemperaturen går inte att förutsäga, så verkliga
+steg kan avvika, och de planerade stegen begränsas av samma mandat (±2 till ±4) som
+den skarpa styrningen. Planen räknas om var 5:e minut när prognosen ändras.
+
+För att se den som diagram: installera `apexcharts-card` via HACS (Frontend) och
+klistra in [`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) som ett manuellt kort.
+Byt entitets-ID om dina inte börjar på `tvattstuga_`.
+
 ## Säkerhet
 
 - Pluginet skriver **bara** till `minus12`, högst en gång per 30 minuter, högst 2 steg i taget och aldrig

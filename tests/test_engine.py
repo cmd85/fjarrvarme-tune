@@ -347,3 +347,29 @@ def test_closed_loop_is_stable_and_no_worse_than_baseline():
     assert ctrl["writes"] < 6 * 24
     # Och bättre träffsäkerhet mot målet än grundkurvan
     assert ctrl["mae"] < base["mae"]
+
+
+# --- långsiktig plan --------------------------------------------------------
+def test_long_plan_follows_warming_front():
+    fc = {"a": ramp_forecast(-4.0, 6.0, hours=30)}
+    c = Controller(params(authority_max=4))
+    c.authority = 4
+    d = c.step(inputs(forecasts=fc, outdoor=-4.0, down=21.0, up=21.0))
+    assert len(d.long_plan) >= 24
+    assert d.long_plan[0]["time"] > T0.isoformat()
+    # Varmare väder framåt: planen sänker kurvan, aldrig under grundvärdet minus mandatet
+    assert any(pt["curve"] < 42.0 for pt in d.long_plan)
+    assert all(38.0 <= pt["curve"] <= 46.0 for pt in d.long_plan)
+    assert d.plan_changes and d.plan_changes[0]["from"] == 42.0
+    assert d.plan_changes[0]["to"] < 42.0
+
+
+def test_long_plan_flat_weather_has_no_changes():
+    d = Controller(params()).step(inputs(forecasts={"a": flat_forecast(-3.0, hours=60)}))
+    assert d.plan_changes == []
+    assert all(pt["curve"] == 42.0 for pt in d.long_plan)
+
+
+def test_long_plan_without_forecast_is_empty():
+    d = Controller(params()).step(inputs(forecasts={}))
+    assert d.long_plan == [] and d.plan_changes == []

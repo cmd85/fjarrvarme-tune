@@ -1,0 +1,77 @@
+# Kort för Lovelace som visar prognos och planerade ändringar av kurvan.
+# Kräver "apexcharts-card" (installeras via HACS -> Frontend).
+# Byt entitets-ID om dina börjar på något annat än "tvattstuga_".
+type: custom:apexcharts-card
+header:
+  show: true
+  title: Fjärrvärme Tune – plan framåt
+  show_states: true
+  colorize_states: true
+graph_span: 48h
+span:
+  start: hour
+now:
+  show: true
+  label: Nu
+yaxis:
+  - id: curve
+    min: ~36
+    max: ~48
+    decimals: 0
+    apex_config:
+      title: { text: "minus12 (°C vatten)" }
+  - id: temp
+    opposite: true
+    decimals: 0
+    apex_config:
+      title: { text: "Ute (°C)" }
+apex_config:
+  stroke:
+    width: [3, 2, 2, 2]
+    dashArray: [0, 0, 5, 0]
+series:
+  # Planerad kurva (prognosdriven, trappsteg)
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Planerad minus12
+    yaxis_id: curve
+    type: line
+    curve: stepline
+    color: "#e8590c"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.curve]);
+  # Prognosticerad utetemperatur
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Ute (prognos)
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#1c7ed6"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.temp]);
+  # Effektiv utetemperatur (med vind och sol)
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Effektiv ute (vind/sol)
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#74c0fc"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.eff]);
+  # Din grundkurva som referenslinje
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Grundkurva
+    yaxis_id: curve
+    type: line
+    color: "#868e96"
+    show:
+      in_header: false
+    data_generator: |
+      const s = entity.attributes.series || [];
+      const base = entity.attributes.baseline_curve;
+      return s.map(p => [new Date(p.time).getTime(), base]);
