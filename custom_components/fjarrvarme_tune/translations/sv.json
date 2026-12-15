@@ -1,0 +1,120 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fjärrvärme Tune",
+        "description": "Välj vilka sensorer och inställningar pluginet ska använda. Pluginet startar i skuggläge och ändrar ingenting förrän du stänger av skuggläget.",
+        "data": {
+          "outdoor_sensor": "Utegivare",
+          "zone_down": "Zon nere (golvvärme)",
+          "zone_up": "Zon uppe (radiatorer, snitt)",
+          "log_only": "Rum som bara loggas",
+          "weather": "Väderprognoser",
+          "curve_number": "Värmekurvans punkt vid -12 °C (minus12)",
+          "curve_warm_number": "Värmekurvans punkt vid +20 °C (plus20)",
+          "setpoint_number": "Rumsbörvärde i värmecentralen (ROT10)",
+          "pv_sensor": "Solpaneler, effekt (valfri solsensor)"
+        },
+        "data_description": {
+          "curve_number": "Det är den här inställningen pluginet flyttar upp och ner runt ditt grundvärde.",
+          "log_only": "Visas men påverkar inte styrningen, till exempel ett rum med blockerat element."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entiteten finns inte."
+    },
+    "abort": {
+      "single_instance_allowed": "Pluginet kan bara läggas till en gång."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Inställningar",
+        "data": {
+          "follow_setpoint": "Följ rumsbörvärdet i värmecentralen",
+          "target": "Eget måltemperatur (om du inte följer värmecentralen)",
+          "up_min_offset": "Lägsta uppe: så mycket under målet",
+          "down_max_offset": "Högsta nere: så mycket över målet",
+          "weight_down": "Vikt för zonen nere (0-1)",
+          "authority_max": "Största spann från grundkurvan (steg)",
+          "lead_hours": "Prognoshorisont (timmar)",
+          "gain_ff": "Framkoppling från prognos (0-1)",
+          "wind_coef": "Vindens påverkan (°C per m/s)",
+          "sun_gain": "Solens påverkan vid full sol (°C)"
+        },
+        "data_description": {
+          "authority_max": "Pluginet börjar med ±2 och får större spann först när det visat att det klarar jobbet."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "starting": "Startar",
+          "disabled": "Av",
+          "shadow": "Skuggläge",
+          "active": "Aktiv",
+          "idle": "Vilar (milt väder)",
+          "inputs_missing": "Indata saknas",
+          "error": "Fel"
+        }
+      },
+      "control": {
+        "name": "Styrsignal"
+      },
+      "target": {
+        "name": "Måltemperatur"
+      },
+      "zone_down": {
+        "name": "Zon nere"
+      },
+      "zone_up": {
+        "name": "Zon uppe"
+      },
+      "gap": {
+        "name": "Skillnad nere minus uppe"
+      },
+      "shift_supply": {
+        "name": "Önskad vattenförskjutning"
+      },
+      "future_outdoor": {
+        "name": "Effektiv utetemperatur (prognos)"
+      },
+      "recommended_curve": {
+        "name": "Rekommenderad kurva (minus12)"
+      },
+      "delta": {
+        "name": "Förskjutning av kurvan (steg)"
+      },
+      "authority": {
+        "name": "Spann (steg)"
+      }
+    },
+    "binary_sensor": {
+      "imbalance": {
+        "name": "Obalans nere/uppe"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Aktiverad"
+      },
+      "shadow": {
+        "name": "Skuggläge"
+      }
+    },
+    "button": {
+      "restore": {
+        "name": "Återställ grundkurvan"
+      },
+      "forget": {
+        "name": "Glöm inlärt"
+      }
+    }
+  }
+}

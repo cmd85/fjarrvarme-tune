@@ -1,0 +1,12 @@
+{
+  "domain": "fjarrvarme_tune",
+  "name": "Fjärrvärme Tune",
+  "codeowners": ["@cmd85"],
+  "config_flow": true,
+  "documentation": "https://github.com/cmd85/fjarrvarme-tune",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/cmd85/fjarrvarme-tune/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

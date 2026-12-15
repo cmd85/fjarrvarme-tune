@@ -1,0 +1,39 @@
+"""Fjärrvärme Tune: väderstyrd finjustering av värmekurvan i en CTS/MyUplink-fjärrvärmecentral."""
+
+from __future__ import annotations
+
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import HomeAssistant
+
+from .const import PLATFORMS
+from .coordinator import TuneConfigEntry, TuneCoordinator
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool:
+    coordinator = TuneCoordinator(hass, entry)
+    await coordinator.async_setup()
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Lämna kurvan som användaren hade den om Home Assistant stängs ner.
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_on_stop)
+    )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool:
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        await entry.runtime_data.async_on_stop()
+    return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> None:
+    """Rensa sparad inlärning när integrationen tas bort."""
+    from homeassistant.helpers.storage import Store
+
+    from .const import DOMAIN, STORAGE_VERSION
+
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()

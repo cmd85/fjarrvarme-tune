@@ -1,0 +1,120 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fjärrvärme Tune",
+        "description": "Choose the sensors and settings the integration should use. It starts in shadow mode and changes nothing until you turn shadow mode off.",
+        "data": {
+          "outdoor_sensor": "Outdoor sensor",
+          "zone_down": "Zone downstairs (floor heating)",
+          "zone_up": "Zone upstairs (radiators, average)",
+          "log_only": "Rooms that are only logged",
+          "weather": "Weather forecasts",
+          "curve_number": "Heat curve point at -12 °C (minus12)",
+          "curve_warm_number": "Heat curve point at +20 °C (plus20)",
+          "setpoint_number": "Room setpoint in the controller (ROT10)",
+          "pv_sensor": "Solar panel power (optional sun sensor)"
+        },
+        "data_description": {
+          "curve_number": "This is the setting the integration moves up and down around your base value.",
+          "log_only": "Shown but does not affect control, for example a room with a blocked radiator."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entity not found."
+    },
+    "abort": {
+      "single_instance_allowed": "Only a single instance is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "follow_setpoint": "Follow the room setpoint in the controller",
+          "target": "Own target temperature (when not following the controller)",
+          "up_min_offset": "Upstairs minimum: degrees below target",
+          "down_max_offset": "Downstairs maximum: degrees above target",
+          "weight_down": "Weight of the zone downstairs (0-1)",
+          "authority_max": "Largest range from the base curve (steps)",
+          "lead_hours": "Forecast lead time (hours)",
+          "gain_ff": "Forecast feed-forward gain (0-1)",
+          "wind_coef": "Wind effect (°C per m/s)",
+          "sun_gain": "Sun effect at full sun (°C)"
+        },
+        "data_description": {
+          "authority_max": "The integration starts at ±2 and earns a larger range only after proving itself."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "starting": "Starting",
+          "disabled": "Off",
+          "shadow": "Shadow mode",
+          "active": "Active",
+          "idle": "Idle (mild weather)",
+          "inputs_missing": "Inputs missing",
+          "error": "Error"
+        }
+      },
+      "control": {
+        "name": "Control signal"
+      },
+      "target": {
+        "name": "Target temperature"
+      },
+      "zone_down": {
+        "name": "Zone downstairs"
+      },
+      "zone_up": {
+        "name": "Zone upstairs"
+      },
+      "gap": {
+        "name": "Difference downstairs minus upstairs"
+      },
+      "shift_supply": {
+        "name": "Wanted supply shift"
+      },
+      "future_outdoor": {
+        "name": "Effective outdoor temperature (forecast)"
+      },
+      "recommended_curve": {
+        "name": "Recommended curve (minus12)"
+      },
+      "delta": {
+        "name": "Curve shift (steps)"
+      },
+      "authority": {
+        "name": "Range (steps)"
+      }
+    },
+    "binary_sensor": {
+      "imbalance": {
+        "name": "Zone imbalance"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Enabled"
+      },
+      "shadow": {
+        "name": "Shadow mode"
+      }
+    },
+    "button": {
+      "restore": {
+        "name": "Restore base curve"
+      },
+      "forget": {
+        "name": "Forget learned data"
+      }
+    }
+  }
+}

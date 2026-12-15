@@ -1,0 +1,349 @@
+"""Tester för styrlogiken (ren Python, ingen Home Assistant behövs)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import engine
+import pytest
+from engine import Controller, ForecastPoint, Inputs, Params, SourceStats
+
+LAT, LON = 59.33, 18.07  # Stockholm
+T0 = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
+
+
+def params(**kw) -> Params:
+    base = dict(target=21.0, up_min=20.5, down_max=23.0)
+    base.update(kw)
+    return Params(**base)
+
+
+def flat_forecast(temp: float, hours: int = 12, wind: float = 3.0, cloud: float = 100.0, start=T0):
+    return [ForecastPoint(start + timedelta(hours=h), temp, wind, cloud) for h in range(hours + 1)]
+
+
+def ramp_forecast(t_from: float, t_to: float, hours: int = 12, start=T0):
+    return [
+        ForecastPoint(start + timedelta(hours=h), t_from + (t_to - t_from) * h / hours, 3.0, 100.0)
+        for h in range(hours + 1)
+    ]
+
+
+def inputs(
+    now=T0,
+    outdoor=-3.0,
+    down=21.0,
+    up=21.0,
+    forecasts=None,
+    current=42.0,
+    baseline=42.0,
+    shadow=False,
+):
+    if forecasts is None:
+        forecasts = {"a": flat_forecast(outdoor, start=now)}
+    return Inputs(
+        now=now,
+        outdoor=outdoor,
+        zone_down=down,
+        zone_up=up,
+        forecasts=forecasts,
+        lat=LAT,
+        lon=LON,
+        curve_baseline=baseline,
+        curve_warm=15.0,
+        curve_current=current,
+        shadow=shadow,
+    )
+
+
+# --- hjälpfunktioner --------------------------------------------------------
+def test_curve_weight():
+    assert engine.curve_weight(-12) == pytest.approx(1.0)
+    assert engine.curve_weight(-3) == pytest.approx(23 / 32)
+    assert engine.curve_weight(20) == pytest.approx(0.0)
+    assert engine.curve_weight(-30) == 1.0
+
+
+def test_solar_elevation_stockholm_december():
+    noon = datetime(2026, 12, 15, 11, 0, tzinfo=UTC)  # ca soltid i Stockholm
+    midnight = datetime(2026, 12, 15, 23, 0, tzinfo=UTC)
+    assert 5 < engine.solar_elevation(LAT, LON, noon) < 10
+    assert engine.solar_elevation(LAT, LON, midnight) < 0
+
+
+def test_sun_factor():
+    assert engine.sun_factor(-5, 0) == 0.0
+    assert engine.sun_factor(30, 0) > engine.sun_factor(30, 100)
+    assert engine.sun_factor(60, 0) > engine.sun_factor(10, 0)
+
+
+def test_source_stats_trust_and_weights():
+    c = Controller(params())
+    for _ in range(10):
+        c.stats["good"] = c.stats.get("good", SourceStats())
+        c.stats["good"].update(0.2)
+        c.stats["bad"] = c.stats.get("bad", SourceStats())
+        c.stats["bad"].update(2.0)
+    w = c.source_weights(["good", "bad"])
+    assert w["good"] > w["bad"]
+    assert sum(w.values()) == pytest.approx(1.0)
+
+
+# --- beslut -----------------------------------------------------------------
+def test_stable_house_keeps_baseline():
+    c = Controller(params())
+    d = c.step(inputs())
+    assert d.delta == 0
+    assert not d.write
+
+
+def test_warming_forecast_lowers_curve_in_shadow():
+    c = Controller(params())
+    inp = inputs(
+        shadow=True,
+        forecasts={"a": ramp_forecast(-3, 5, hours=8)},
+    )
+    d = c.step(inp)
+    assert d.s_ff < -0.3
+    assert d.delta <= 0
+    assert d.status == "shadow"
+    assert not d.write
+
+
+def test_cooling_forecast_raises_curve():
+    c = Controller(params())
+    d = c.step(inputs(shadow=True, forecasts={"a": ramp_forecast(-3, -9, hours=8)}))
+    assert d.s_ff > 0.3
+    assert d.delta >= 0
+
+
+def test_wind_raises_wanted_heat():
+    calm = Controller(params()).step(
+        inputs(shadow=True, forecasts={"a": flat_forecast(-3, wind=0)})
+    )
+    windy = Controller(params()).step(
+        inputs(shadow=True, forecasts={"a": flat_forecast(-3, wind=15)})
+    )
+    assert windy.s_ff > calm.s_ff
+
+
+def test_up_floor_blocks_lowering_even_if_down_overheats():
+    c = Controller(params())
+    d = c.step(inputs(down=23.8, up=20.6))  # nere för varmt, uppe nära golvet
+    assert d.blocked_by == "up_floor"
+    assert d.delta >= 0
+    assert not d.write or d.new_value >= 42.0
+
+
+def test_up_below_floor_raises():
+    c = Controller(params())
+    d = c.step(inputs(down=21.0, up=19.5))
+    assert d.delta >= 1
+
+
+def test_down_max_blocks_raising_when_up_ok():
+    c = Controller(params())
+    # kall prognos vill höja, men nere är redan över taket och uppe är OK
+    d = c.step(
+        inputs(down=23.2, up=20.9, shadow=True, forecasts={"a": ramp_forecast(-3, -20, hours=8)})
+    )
+    assert d.shift_supply >= 0 or d.blocked_by == "down_max"
+    assert d.blocked_by == "down_max"
+    assert d.delta <= 0
+
+
+def test_authority_limits_delta():
+    c = Controller(params())
+    c.authority = 2
+    d = c.step(inputs(down=17.0, up=17.0, shadow=True))
+    assert abs(d.delta) <= 2
+
+
+def test_rate_limit_and_write_interval():
+    c = Controller(params(max_step=1))
+    c.authority = 4
+    d = c.step(inputs(down=17.0, up=17.0))
+    assert d.write
+    assert d.new_value - 42 <= 1
+    c.committed(int(d.new_value - 42), T0)
+    # direkt efter: ingen ny skrivning (30 min mellan skrivningar)
+    d2 = c.step(inputs(now=T0 + timedelta(minutes=5), down=17.0, up=17.0, current=d.new_value))
+    assert not d2.write
+    # efter fönstret: nästa steg
+    d3 = c.step(inputs(now=T0 + timedelta(minutes=45), down=17.0, up=17.0, current=d.new_value))
+    assert d3.write
+    assert d3.new_value > d.new_value
+
+
+def test_mild_weather_is_idle():
+    c = Controller(params())
+    d = c.step(inputs(outdoor=14.0, forecasts={"a": flat_forecast(14.0)}))
+    assert d.status == "idle"
+    assert not d.write
+
+
+def test_missing_inputs():
+    c = Controller(params())
+    inp = inputs()
+    inp.zone_down = None
+    inp.zone_up = None
+    assert c.step(inp).status == "inputs_missing"
+    inp2 = inputs()
+    inp2.outdoor = None
+    inp2.forecasts = {}
+    assert c.step(inp2).status == "inputs_missing"
+
+
+def test_outdoor_falls_back_to_forecast():
+    c = Controller(params())
+    inp = inputs(shadow=True)
+    inp.outdoor = None
+    assert c.step(inp).status == "shadow"
+
+
+def test_shadow_never_writes():
+    c = Controller(params())
+    d = c.step(inputs(down=17.0, up=17.0, shadow=True))
+    assert not d.write
+    assert d.delta > 0  # men visar vad den skulle gjort
+
+
+def test_forecast_error_learning():
+    c = Controller(params())
+    now = T0
+    # Källan "warm" förutsäger alltid 1 °C för varmt, tre timmar fram.
+    for i in range(12):
+        now = T0 + timedelta(hours=i)
+        actual = -3.0
+        fc = {"warm": flat_forecast(actual + 1.0, hours=6, start=now)}
+        c.step(inputs(now=now, outdoor=actual, forecasts=fc, shadow=True))
+    st = c.stats["warm"]
+    assert st.n >= MIN_SAMPLES
+    assert st.bias == pytest.approx(1.0, abs=0.2)
+
+
+MIN_SAMPLES = engine.MIN_PREDICTION_SAMPLES
+
+
+def test_persistence_roundtrip():
+    c = Controller(params())
+    c.step(inputs(shadow=True))
+    c.delta = 2
+    c.authority = 3
+    c.last_write = T0
+    data = c.to_dict()
+    c2 = Controller(params())
+    c2.load(data)
+    assert c2.delta == 2
+    assert c2.authority == 3
+    assert c2.last_write == T0
+
+
+def test_authority_is_earned_and_lost():
+    c = Controller(params())
+    c.authority = 2
+    day = datetime(2026, 12, 20, 0, 0, tzinfo=UTC)
+    for d in range(3):
+        base = day + timedelta(days=d)
+        c.ticks.clear()
+        for i in range(288):
+            c.ticks.append((base + timedelta(minutes=5 * i), True, False))
+        c.evaluate_day(base + timedelta(hours=23, minutes=55), shadow=False)
+    assert c.authority == 3
+    # Uppe under golvet i över två timmar -> minskar
+    base = day + timedelta(days=5)
+    c.ticks.clear()
+    for i in range(288):
+        c.ticks.append((base + timedelta(minutes=5 * i), False, i < 40))
+    c.evaluate_day(base + timedelta(hours=23, minutes=55), shadow=False)
+    assert c.authority == 2
+
+
+def test_imbalance_flag():
+    c = Controller(params())
+    flagged = False
+    for i in range(8 * 12):  # 8 timmar med 5 minuters takt
+        d = c.step(inputs(now=T0 + timedelta(minutes=5 * i), down=23.0, up=20.8, shadow=True))
+        flagged = flagged or d.imbalance
+    assert flagged
+
+
+# --- slutna kretsen: enkel tvåzonsmodell ------------------------------------
+def simulate(use_controller: bool, days: int = 6):
+    """Golvvärme (trög) nere och radiatorer (snabbare) uppe.
+
+    Husets verkliga behov är linjärt: vatten = 21 + 0,57 * (21 - ute). Värmekurvan är
+    brantare (0,84 °C per °C) och därför för varm vid sträng kyla och för sval vid milt väder,
+    ungefär som i verkligheten. Efter två dygn blir det plötsligt mildare, och mitt på
+    dagarna värmer solen mer än pluginet känner till.
+    """
+    base_m12, warm = 42.0, 15.0
+    a, b = 0.5, 0.57 * 0.5  # emitterkonduktans och förlustkonduktans
+    cap = {"down": 8.0 * (a + b), "up": 3.0 * (a + b)}  # tidskonstant 8 h resp. 3 h
+    temp = {"down": 21.0, "up": 21.0}
+    delta = 0
+    c = Controller(params())
+    c.authority = 3
+    res = {"max_up_deficit": 0.0, "mae": 0.0, "n": 0, "writes": 0, "max_down": 0.0}
+    dt = 5 / 60.0
+    for i in range(days * 24 * 12):
+        now = T0 + timedelta(minutes=5 * i)
+        hours = i * dt
+
+        def outdoor_at(h: float) -> float:
+            return -4.0 if h < 48 else 3.0
+
+        out = outdoor_at(hours)
+        sun = 2.0 if hours > 48 and 9 < (hours % 24) < 15 else 0.0
+        fc = {
+            "a": [
+                ForecastPoint(now + timedelta(hours=h), outdoor_at(hours + h), 4.0, 100.0)
+                for h in range(8)
+            ]
+        }
+        supply = warm + (base_m12 + delta - warm) * (20 - out) / 32.0
+        for z in ("down", "up"):
+            q = a * (supply - temp[z])
+            loss = b * (temp[z] - (out + sun))
+            temp[z] += dt * (q - loss) / cap[z]
+        if use_controller:
+            inp = Inputs(
+                now=now,
+                outdoor=out,
+                zone_down=temp["down"],
+                zone_up=temp["up"],
+                forecasts=fc,
+                lat=LAT,
+                lon=LON,
+                curve_baseline=base_m12,
+                curve_warm=warm,
+                curve_current=base_m12 + delta,
+                shadow=False,
+            )
+            c.delta = delta
+            d = c.step(inp)
+            c.evaluate_day(now, shadow=False)
+            if d.write and d.new_value is not None:
+                delta = int(d.new_value - base_m12)
+                c.committed(delta, now)
+                res["writes"] += 1
+        ctrl = 0.5 * (temp["down"] + temp["up"])
+        res["mae"] += abs(ctrl - 21.0)
+        res["n"] += 1
+        res["max_up_deficit"] = max(res["max_up_deficit"], 20.5 - temp["up"])
+        res["max_down"] = max(res["max_down"], temp["down"])
+    res["mae"] /= res["n"]
+    return res
+
+
+def test_closed_loop_is_stable_and_no_worse_than_baseline():
+    base = simulate(False)
+    ctrl = simulate(True)
+    print("baseline", base)
+    print("styrd   ", ctrl)
+    # Skyddet för uppe får inte ge större underskott än grundkurvan
+    assert ctrl["max_up_deficit"] <= base["max_up_deficit"] + 0.1
+    # Få skrivningar (trögt system, ingen fladdrig reglering)
+    assert ctrl["writes"] < 6 * 24
+    # Och bättre träffsäkerhet mot målet än grundkurvan
+    assert ctrl["mae"] < base["mae"]

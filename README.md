@@ -1,0 +1,120 @@
+# Fjärrvärme Tune
+
+Väderstyrd finjustering av värmekurvan i en fjärrvärmecentral (CTS via MyUplink) i Home Assistant.
+Målet är att huset ska hålla den temperatur du satt i MyUplink med så lite fjärrvärme som möjligt,
+utan att värmen på övervåningen offras.
+
+> **Experimentellt och för eget bruk.** Pluginet skriver till din värmecentral (en enda inställning,
+> se nedan). Det startar i **skuggläge** där det bara räknar och visar vad det skulle gjort.
+> Läs avsnittet [Säkerhet](#säkerhet) innan du slår på skarpt läge.
+
+## Vad det gör
+
+CTS-enheten räknar ut vattentemperaturen från en värmekurva (utetemperatur till framledning).
+Pluginet lämnar kurvan ifred och flyttar bara punkten **`minus12`** (vattentemperatur vid -12 °C ute)
+ett par steg upp eller ner runt *ditt* grundvärde. Hur mycket det flyttas bestäms av:
+
+- **Framkoppling:** väderprognoser (met.no, SMHI eller andra `weather`-entiteter) räknas om till en
+  *effektiv utetemperatur* med hänsyn till vind och sol. Kommer det varmare eller kallare väder ändras
+  kurvan i förväg, så att trögt golvvärmesystem inte överhettar huset.
+- **Återkoppling:** innetemperaturen i två zoner (golvvärme nere, radiatorer uppe) jämförs med målet.
+- **Skydd:** värmen uppe går före värmen nere. Pluginet sänker aldrig kurvan om det skulle göra det kallt
+  uppe, och höjer den om uppe hamnar under sitt golv. Är det för varmt nere men uppe precis klarar sig
+  får du en obalansvarning, för det löser du med golvdosor och element, inte med kurvan.
+
+Det som pluginet lär sig (version 0.1):
+
+- hur mycket varje väderkälla brukar ha fel jämfört med din egen utegivare, och hur mycket den ska väga
+- hur stort spann det får använda: det börjar med ±2 steg och får större spann först när det visat att
+  det klarar jobbet (innetemperaturen nära målet, uppe aldrig under golvet)
+
+Inte i 0.1: inlärning av husets värmetröghet, vind- och solkoefficienter (de är fasta förslag som kan
+ändras i inställningarna). Se [Vidare arbete](#vidare-arbete).
+
+## Installation (HACS)
+
+1. HACS → ⋮ → *Anpassade repositorier* → lägg till `https://github.com/cmd85/fjarrvarme-tune`,
+   kategori *Integration*.
+2. Installera **Fjärrvärme Tune** och starta om Home Assistant.
+3. *Inställningar → Enheter & tjänster → Lägg till integration → Fjärrvärme Tune*.
+4. Välj entiteter. Guiden föreslår de som finns i det här huset:
+
+| Fält | Förslag |
+|---|---|
+| Utegivare | `sensor.tallrisgatan_14_outdoor_temperature_sensor` |
+| Zon nere | `sensor.smoke_sensor_vardagsrum_temperature` |
+| Zon uppe | `sensor.smoke_sensor_junis_rum_temperature`, `sensor.smoke_sensor_albins_rum_temperature` (snitt) |
+| Bara logg | `sensor.smoke_sensor_sovrum_temperature` |
+| Väder | `weather.forecast_hem`, `weather.smhi_home` |
+| Kurva | `number.tallrisgatan_14_outdoorreduction_minus12` (och `_plus20`) |
+| Rumsbörvärde | `number.tallrisgatan_14_comfort_room_temperature` |
+| Solsensor (valfri) | t.ex. solpanelernas effekt |
+
+Vid första starten sparas **ditt nuvarande värde på `minus12` som grundkurva**.
+
+## Så tar du i bruk
+
+1. Låt pluginet gå i **skuggläge** några dagar. Titta på `Rekommenderad kurva (minus12)`,
+   `Önskad vattenförskjutning`, `Styrsignal` och attributen på `Status` (förklaring i klartext).
+2. Stämmer rekommendationerna med din magkänsla: stäng av **Skuggläge** (switchen). Nu skrivs kurvan.
+3. Av-switchen **Aktiverad** eller knappen **Återställ grundkurvan** skriver tillbaka grundkurvan direkt.
+
+## Entiteter
+
+| Entitet | Betydelse |
+|---|---|
+| `Status` | `shadow`, `active`, `idle` (milt väder), `inputs_missing`, `error`, `disabled`. Attribut: förklaring, grundkurva, senaste skrivning |
+| `Styrsignal`, `Måltemperatur`, `Zon nere`, `Zon uppe` | Det pluginet styr efter |
+| `Rekommenderad kurva (minus12)`, `Förskjutning (steg)` | Vad det vill sätta kurvan till |
+| `Önskad vattenförskjutning` | Samma sak uttryckt i grader vatten |
+| `Effektiv utetemperatur (prognos)` | Vädret de närmaste timmarna med vind och sol inräknat. Attribut: plan och prognosfel per källa |
+| `Spann (steg)` | Hur stort spann pluginet har förtjänat |
+| `Obalans nere/uppe` | På när zonerna legat långt isär länge |
+| Switch `Aktiverad`, `Skuggläge` | Av respektive påslag av skarp styrning |
+| Knapp `Återställ grundkurvan`, `Glöm inlärt` | Återställer och går till skuggläge / nollställer inlärning |
+
+Inställningar (kugghjulet på integrationen): följ börvärdet i värmecentralen eller eget mål, lägsta
+temperatur uppe (standard 0,5 °C under målet), högsta nere (standard 2 °C över), vikt mellan zonerna,
+största spann (standard 4 steg), prognoshorisont, framkoppling, vind och sol.
+
+## Säkerhet
+
+- Pluginet skriver **bara** till `minus12`, högst en gång per 30 minuter, högst 2 steg i taget och aldrig
+  längre än ±spannet från grundkurvan. Efter varje skrivning kontrolleras att värdet slagit igenom
+  (MyUplink är molnbaserat och kan ta emot ett värde utan att tillämpa det). Slår det inte igenom efter
+  två försök går pluginet tillbaka till skuggläge och skickar en avisering.
+- Ändrar du kurvan själv i MyUplink blir det nya värdet din nya grundkurva.
+- Grundkurvan skrivs tillbaka när pluginet stängs av, tas bort, laddas om, eller när Home Assistant
+  stängs ner kontrollerat. Saknas indata i över en timme återställs den också.
+- **Kraschar Home Assistant eller tappar kontakt med molnet blir kurvan kvar på senaste värdet.** Det är
+  som mest ±spannet (standard max ±4 steg) från din grundkurva.
+- CTS-enheten har sin egen rumsregulator (ROT10) som också reagerar på innetemperaturen. Pluginet är
+  avsiktligt långsamt (en justering per halvtimme) för att inte bråka med den.
+
+## Vad pluginet inte kan
+
+- Mäta fjärrvärmeförbrukningen. Det finns ingen kWh-mätare kopplad. Besparingen visas därför som
+  minskad överhettning (innetemperatur nära målet), inte som kWh.
+- Jämna ut skillnaden mellan rum. Den avgörs av element och golvdosor.
+- Styra varmvatten.
+
+## Utveckling
+
+```bash
+pip install pytest pytest-homeassistant-custom-component
+pytest
+```
+
+`engine.py` är ren Python utan beroenden till Home Assistant och testas separat. Integrationstesterna
+körs mot Home Assistants testinstans (testat mot 2026.2.3).
+
+## Vidare arbete
+
+- Lära husets värmetröghet och förstärkning per zon (idag fasta antaganden)
+- Lära vind- och solkoefficienter ur historiken
+- Valfri kWh-mätning (M-bus) så att besparingen kan mätas på riktigt
+- Fler spakar (`plus20`, `komp_knee`, sommaravstängning) om det visar sig behövas
+
+## Licens
+
+MIT
