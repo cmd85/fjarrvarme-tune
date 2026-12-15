@@ -89,6 +89,8 @@ SENSORS: tuple[TuneSensorDescription, ...] = (
             "series": d.get("long_plan"),
             "changes": d.get("plan_changes"),
             "baseline_curve": d.get("baseline_curve"),
+            "history": d.get("history"),
+            "forecast_accuracy": d.get("forecast_accuracy"),
             "note": "Prognosdriven plan utan återkoppling; verkliga steg kan avvika.",
         },
     ),
@@ -126,7 +128,7 @@ async def async_setup_entry(
 class TuneSensor(TuneEntity, SensorEntity):
     entity_description: TuneSensorDescription
     # Stora listor ska inte fylla databasen
-    _unrecorded_attributes = frozenset({"series", "changes", "plan", "forecast_sources", "note"})
+    _unrecorded_attributes = frozenset({"series", "changes", "history", "plan", "forecast_sources", "note"})
 
     def __init__(self, coordinator: TuneCoordinator, description: TuneSensorDescription) -> None:
         super().__init__(coordinator, description.key)

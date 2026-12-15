@@ -373,3 +373,39 @@ def test_long_plan_flat_weather_has_no_changes():
 def test_long_plan_without_forecast_is_empty():
     d = Controller(params()).step(inputs(forecasts={}))
     assert d.long_plan == [] and d.plan_changes == []
+
+
+# --- historik och prognosträffsäkerhet -------------------------------------
+def test_recorder_tracks_forecast_accuracy():
+    from engine import Recorder
+
+    rec = Recorder()
+    c = Controller(params())
+    # Prognosen säger -2 °C, verkligheten blir -4 °C: bias +2
+    fc = {"a": flat_forecast(-2.0, hours=12)}
+    now = T0
+    for step in range(0, 6 * 12):  # 6 timmar i 5-minuterssteg
+        t = T0 + timedelta(minutes=5 * step)
+        d = c.step(inputs(now=t, outdoor=-4.0, forecasts={"a": flat_forecast(-2.0, 12, start=t)}))
+        rec.predict(t, d.long_plan)
+        rec.sample(t, -4.0, 42.0, 21.0, 21.5)
+        now = t
+    acc = rec.accuracy()
+    assert acc["3h"]["n"] >= 1
+    assert acc["3h"]["bias"] == pytest.approx(2.0, abs=0.2)
+    series = rec.series()
+    assert series and series[0]["outdoor"] == pytest.approx(-4.0)
+    assert any("temp3" in row for row in series)
+    assert fc  # används
+
+
+def test_recorder_roundtrip_and_pruning():
+    from engine import HISTORY_HOURS, Recorder
+
+    rec = Recorder()
+    for h in range(HISTORY_HOURS + 10):
+        rec.sample(T0 + timedelta(hours=h), 1.0, 42.0, 21.0, 21.0)
+    assert len(rec.rows) <= HISTORY_HOURS + 1
+    other = Recorder()
+    other.load(rec.to_dict())
+    assert other.series() == rec.series()

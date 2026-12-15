@@ -7,9 +7,10 @@ header:
   title: Fjärrvärme Tune – plan framåt
   show_states: true
   colorize_states: true
-graph_span: 48h
+graph_span: 96h
 span:
-  start: hour
+  end: hour
+  offset: +48h
 now:
   show: true
   label: Nu
@@ -27,8 +28,8 @@ yaxis:
       title: { text: "Ute (°C)" }
 apex_config:
   stroke:
-    width: [3, 2, 2, 2]
-    dashArray: [0, 0, 5, 0]
+    width: [3, 2, 2, 2, 3, 2, 2, 2]
+    dashArray: [0, 0, 0, 5, 0, 0, 4, 0]
 series:
   # Planerad kurva (prognosdriven, trappsteg)
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
@@ -75,3 +76,54 @@ series:
       const s = entity.attributes.series || [];
       const base = entity.attributes.baseline_curve;
       return s.map(p => [new Date(p.time).getTime(), base]);
+  # --- Det som hände (senaste 48 h) ---
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Ute (verklig)
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#0b7285"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.history || []).filter(p => p.outdoor !== undefined).map(p => [new Date(p.time).getTime(), p.outdoor]);
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Prognos 3 h i förväg
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#4dabf7"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.history || []).filter(p => p.temp3 !== undefined).map(p => [new Date(p.time).getTime(), p.temp3]);
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Kurva (faktisk)
+    yaxis_id: curve
+    type: line
+    curve: stepline
+    color: "#c92a2a"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.history || []).filter(p => p.curve !== undefined).map(p => [new Date(p.time).getTime(), p.curve]);
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Inne nere
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#37b24d"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.history || []).filter(p => p.down !== undefined).map(p => [new Date(p.time).getTime(), p.down]);
+  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
+    name: Inne uppe
+    yaxis_id: temp
+    type: line
+    curve: smooth
+    color: "#f59f00"
+    show:
+      in_header: false
+    data_generator: |
+      return (entity.attributes.history || []).filter(p => p.up !== undefined).map(p => [new Date(p.time).getTime(), p.up]);

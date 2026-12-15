@@ -93,6 +93,8 @@ Planen är **prognosdriven**: den visar vad vädret ensamt motiverar. Pluginets
 steg kan avvika, och de planerade stegen begränsas av samma mandat (±2 till ±4) som
 den skarpa styrningen. Planen räknas om var 5:e minut när prognosen ändras.
 
+**Facit i samma graf.** Pluginet loggar också timvis (senaste 48 h) verklig utetemperatur, kurvans faktiska värde, rumstemperaturerna och vad prognosen sa 3 och 6 timmar i förväg. Det ligger i attributet `history`, och `forecast_accuracy` ger medelfel (`mae`) och bias för prognosen på 3 och 6 timmar. Kortet ritar historiken till vänster om "Nu" och planen till höger, så du ser hur rätt prognosen blev.
+
 För att se den som diagram: installera `apexcharts-card` via HACS (Frontend) och
 klistra in [`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) som ett manuellt kort.
 Byt entitets-ID om dina inte börjar på `tvattstuga_`.

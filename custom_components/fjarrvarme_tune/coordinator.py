@@ -44,7 +44,7 @@ from .const import (
     VERIFY_AFTER,
     WRITE_TIMEOUT,
 )
-from .engine import Controller, Decision, ForecastPoint, Inputs, Params
+from .engine import Controller, Decision, ForecastPoint, Inputs, Params, Recorder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +76,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self.controller = Controller(self._params(21.0))
+        self.recorder = Recorder()
         self.enabled = True
         self.shadow = True  # skuggläge är standard
         self.baseline_curve: float | None = None
@@ -137,6 +138,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.baseline_warm = data.get("baseline_warm")
         self.pv_peak = float(data.get("pv_peak", 0.0))
         self.controller.load(data.get("controller", {}))
+        self.recorder.load(data.get("recorder", {}))
         await self._init_baseline()
 
     def _payload(self) -> dict[str, Any]:
@@ -147,6 +149,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "baseline_warm": self.baseline_warm,
             "pv_peak": self.pv_peak,
             "controller": self.controller.to_dict(),
+            "recorder": self.recorder.to_dict(),
         }
 
     def _save(self) -> None:
@@ -331,6 +334,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             self.status = decision.status
         self.last_decision = decision
+        self.recorder.sample(now, outdoor, current, up, down)
+        self.recorder.predict(now, decision.long_plan)
         self._save()
         return self._snapshot(now, decision, current, down, up, outdoor, target)
 
@@ -426,6 +431,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "plan": d.plan,
             "long_plan": d.long_plan,
             "plan_changes": d.plan_changes,
+            "history": self.recorder.series(),
+            "forecast_accuracy": self.recorder.accuracy(),
             "stats": stats,
             "log_only": log_only,
             "last_write": self.controller.last_write.isoformat()

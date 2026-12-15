@@ -164,6 +164,95 @@ class Decision:
 
 
 # ---------------------------------------------------------------------------
+# Historik: vad hände och hur rätt blev prognosen?
+# ---------------------------------------------------------------------------
+HISTORY_HOURS = 48
+PREDICT_LEADS = (3, 6)
+
+
+def _hour_key(when: datetime) -> str:
+    return when.astimezone(UTC).replace(minute=0, second=0, microsecond=0).isoformat()
+
+
+class Recorder:
+    """Timvis logg: faktisk utetemp, kurva, rumstemp och vad prognosen sa i förväg."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict[str, Any]] = {}
+
+    def sample(
+        self,
+        now: datetime,
+        outdoor: float | None,
+        curve: float | None,
+        up: float | None,
+        down: float | None,
+    ) -> None:
+        row = self.rows.setdefault(_hour_key(now), {})
+        if outdoor is not None:
+            row["out_sum"] = row.get("out_sum", 0.0) + outdoor
+            row["out_n"] = row.get("out_n", 0) + 1
+        if curve is not None:
+            row["curve"] = curve  # sista värdet under timmen
+        if up is not None:
+            row["up"] = round(up, 2)
+        if down is not None:
+            row["down"] = round(down, 2)
+        cutoff = now - timedelta(hours=HISTORY_HOURS)
+        for key in [k for k in self.rows if datetime.fromisoformat(k) < cutoff]:
+            del self.rows[key]
+
+    def predict(self, now: datetime, long_plan: list[dict[str, Any]]) -> None:
+        """Spara vad prognosen och planen sa för 3 och 6 timmar framåt (första gången per timme)."""
+        for entry in long_plan:
+            when = datetime.fromisoformat(entry["time"])
+            lead = round((when - now).total_seconds() / 3600.0)
+            if lead not in PREDICT_LEADS:
+                continue
+            row = self.rows.setdefault(_hour_key(when), {})
+            row.setdefault(f"temp{lead}", entry["temp"])
+            row.setdefault(f"curve{lead}", entry["curve"])
+
+    def series(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for key in sorted(self.rows):
+            r = self.rows[key]
+            item: dict[str, Any] = {"time": key}
+            if r.get("out_n"):
+                item["outdoor"] = round(r["out_sum"] / r["out_n"], 1)
+            for name in ("curve", "up", "down", "temp3", "temp6", "curve3", "curve6"):
+                if name in r:
+                    item[name] = r[name]
+            out.append(item)
+        return out
+
+    def accuracy(self) -> dict[str, Any]:
+        """Prognosfel (prognos minus verklighet) för 3 och 6 timmar framåt."""
+        result: dict[str, Any] = {}
+        for lead in PREDICT_LEADS:
+            errs = [
+                r[f"temp{lead}"] - r["out_sum"] / r["out_n"]
+                for r in self.rows.values()
+                if r.get("out_n") and f"temp{lead}" in r
+            ]
+            result[f"{lead}h"] = {
+                "n": len(errs),
+                "mae": round(sum(abs(e) for e in errs) / len(errs), 2) if errs else None,
+                "bias": round(sum(errs) / len(errs), 2) if errs else None,
+            }
+        return result
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"rows": self.rows}
+
+    def load(self, data: dict[str, Any]) -> None:
+        self.rows = dict(data.get("rows", {}))
+
+    def clear(self) -> None:
+        self.rows.clear()
+
+
+# ---------------------------------------------------------------------------
 # Inlärning av prognosfel
 # ---------------------------------------------------------------------------
 class SourceStats:
