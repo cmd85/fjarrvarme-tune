@@ -28,8 +28,8 @@ yaxis:
       title: { text: "Ute (°C)" }
 apex_config:
   stroke:
-    width: [3, 2, 2, 2, 3, 2, 2, 2]
-    dashArray: [0, 0, 0, 5, 0, 0, 4, 0]
+    width: [3, 2, 2, 2, 2, 2, 3, 2, 2]
+    dashArray: [0, 0, 0, 5, 0, 4, 0, 0, 0]
 series:
   # Planerad kurva (prognosdriven, trappsteg)
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
