@@ -409,3 +409,25 @@ def test_recorder_roundtrip_and_pruning():
     other = Recorder()
     other.load(rec.to_dict())
     assert other.series() == rec.series()
+
+
+# --- asymmetriskt spann: upp mer, ned begränsat -----------------------------
+def test_never_below_down_limit_but_can_raise_more():
+    c = Controller(params(authority_max=4, down_max_steps=2))
+    c.authority = 4
+    hot = c.step(inputs(down=24.0, up=22.5, outdoor=-3.0))
+    assert hot.delta >= -2 and hot.recommended >= 40.0
+    c2 = Controller(params(authority_max=4, down_max_steps=2))
+    c2.authority = 4
+    c2.integral = 5.0
+    cold = c2.step(inputs(down=18.0, up=17.5, outdoor=-10.0, forecasts={"a": flat_forecast(-10.0)}))
+    assert cold.recommended > 44.0  # får gå över +2 när mandatet är större
+    assert cold.recommended <= 46.0
+
+
+def test_down_limit_zero_means_baseline_is_floor():
+    c = Controller(params(authority_max=4, down_max_steps=0))
+    c.authority = 4
+    d = c.step(inputs(down=24.0, up=22.5))
+    assert d.delta >= 0 and d.recommended >= 42.0
+    assert all(pt["curve"] >= 42.0 for pt in d.long_plan)

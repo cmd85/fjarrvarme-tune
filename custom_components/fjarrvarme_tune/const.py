@@ -24,6 +24,7 @@ OPT_TARGET = "target"
 OPT_UP_MIN_OFFSET = "up_min_offset"
 OPT_DOWN_MAX_OFFSET = "down_max_offset"
 OPT_AUTHORITY_MAX = "authority_max"
+OPT_DOWN_MAX_STEPS = "down_max_steps"
 OPT_WEIGHT_DOWN = "weight_down"
 OPT_LEAD_HOURS = "lead_hours"
 OPT_GAIN_FF = "gain_ff"
@@ -36,6 +37,7 @@ DEFAULT_OPTIONS = {
     OPT_UP_MIN_OFFSET: 0.5,
     OPT_DOWN_MAX_OFFSET: 2.0,
     OPT_AUTHORITY_MAX: 4,
+    OPT_DOWN_MAX_STEPS: 2,
     OPT_WEIGHT_DOWN: 0.5,
     OPT_LEAD_HOURS: 4.0,
     OPT_GAIN_FF: 0.5,

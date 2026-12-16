@@ -140,3 +140,10 @@ körs mot Home Assistants testinstans (testat mot 2026.2.3).
 ## Licens
 
 MIT
+
+## Spann: mer uppåt, begränsat nedåt
+
+Två separata inställningar styr hur långt kurvan får flyttas från din grundkurva:
+
+- **Största höjning** (`authority_max`, standard 4): pluginet börjar på +2 och får upp till detta värde först när det visat att det klarar jobbet.
+- **Största sänkning** (`down_max_steps`, standard 2): hårt tak nedåt. Med grundkurva 42 går kurvan aldrig under 40, hur mycket mandat pluginet än har tjänat in. Sätt 0 om grundkurvan ska vara golv.

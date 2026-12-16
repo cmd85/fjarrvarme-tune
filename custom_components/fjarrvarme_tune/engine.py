@@ -105,6 +105,7 @@ class Params:
     down_max: float
     weight_down: float = 0.5
     authority_max: int = 4
+    down_max_steps: int = 2  # längsta sänkning under grundkurvan (steg)
     lead_hours: float = 4.0
     plan_hours: float = 48.0
     gain_ff: float = 0.5
@@ -551,7 +552,7 @@ class Controller:
             decision.recommended = inp.curve_baseline
             return decision
         d_wanted = int(round(s / weight))
-        d_wanted = int(clamp(d_wanted, -authority, authority))
+        d_wanted = int(clamp(d_wanted, -min(authority, p.down_max_steps), authority))
         value = clamp(inp.curve_baseline + d_wanted, inp.curve_min, inp.curve_max)
         d_wanted = int(round(value - inp.curve_baseline))
         decision.shift_supply = s
@@ -621,7 +622,9 @@ class Controller:
                 delta = 0
             else:
                 s_ff = -p.gain_ff * slope * (ahead - eff)
-                delta = int(clamp(round(s_ff / weight), -authority, authority))
+                delta = int(
+                    clamp(round(s_ff / weight), -min(authority, p.down_max_steps), authority)
+                )
             value = clamp(inp.curve_baseline + delta, inp.curve_min, inp.curve_max)
             when = inp.now + timedelta(hours=k)
             series.append(
