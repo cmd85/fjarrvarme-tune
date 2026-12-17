@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.png" width="128" alt="Fjärrvärme Tune"></p>
+
 # Fjärrvärme Tune
 
 Väderstyrd finjustering av värmekurvan i en fjärrvärmecentral (CTS via MyUplink) i Home Assistant.
