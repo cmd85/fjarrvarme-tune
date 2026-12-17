@@ -281,3 +281,21 @@ async def test_missing_forecast_source_is_retried_within_a_minute(
     assert all(forecasts.values())  # båda källorna svarade: fullt cachad
     assert coordinator._forecast_time == now
     assert FORECAST_REFRESH > timedelta(minutes=1)
+
+
+async def test_options_flow_opens_and_saves(hass: HomeAssistant, world, writes) -> None:
+    import voluptuous_serialize
+    from homeassistant.helpers import config_validation as cv
+
+    entry = await setup_entry(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+    # Frontend serialiserar formuläret; det får inte kasta
+    voluptuous_serialize.convert(result["data_schema"], custom_serializer=cv.custom_serializer)
+    from custom_components.fjarrvarme_tune.const import DEFAULT_OPTIONS
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={**DEFAULT_OPTIONS, "down_max_steps": 3}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["down_max_steps"] == 3

@@ -68,15 +68,12 @@ def _user_schema() -> vol.Schema:
 
 
 def _box(minimum: float, maximum: float, step: float, unit: str | None = None) -> NumberSelector:
-    return NumberSelector(
-        NumberSelectorConfig(
-            min=minimum,
-            max=maximum,
-            step=step,
-            mode=NumberSelectorMode.BOX,
-            unit_of_measurement=unit,
-        )
+    config = NumberSelectorConfig(
+        min=minimum, max=maximum, step=step, mode=NumberSelectorMode.BOX
     )
+    if unit is not None:  # None är inte en giltig enhet för selektorn
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
 
 
 class FjarrvarmeTuneConfigFlow(ConfigFlow, domain=DOMAIN):
