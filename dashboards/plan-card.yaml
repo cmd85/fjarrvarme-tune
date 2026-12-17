@@ -1,5 +1,5 @@
 # Kort för Lovelace som visar prognos och planerade ändringar av kurvan.
-# Kräver "apexcharts-card" (installeras via HACS -> Frontend).
+# Kräver "apexcharts-card" (installeras via Inställningar -> Marketplace -> Frontend).
 # Byt entitets-ID om dina börjar på något annat än "tvattstuga_".
 type: custom:apexcharts-card
 header:
