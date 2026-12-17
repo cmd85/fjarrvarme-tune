@@ -1,0 +1,20 @@
+import math, cairocffi as cairo
+W, H = 1280, 640
+surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+c = cairo.Context(surf)
+g = cairo.LinearGradient(0, 0, W, H)
+g.add_color_stop_rgb(0, 0.07, 0.20, 0.36); g.add_color_stop_rgb(1, 0.04, 0.11, 0.22)
+c.set_source(g); c.paint()
+icon = cairo.ImageSurface.create_from_png("icon@2x.png")
+c.save(); c.translate(120, 120); c.scale(400/512, 400/512)
+c.set_source_surface(icon, 0, 0); c.paint(); c.restore()
+c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+c.set_source_rgb(1, 1, 1); c.set_font_size(66)
+c.move_to(590, 285); c.show_text("Fjärrvärme Tune")
+c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+c.set_source_rgba(1, 1, 1, 0.85); c.set_font_size(38)
+for i, t in enumerate(("Styr fjärrvärmekurvan efter", "väder och husets temperatur")):
+    c.move_to(592, 358 + i * 52); c.show_text(t)
+c.set_source_rgb(1.0, 0.78, 0.25); c.set_font_size(30)
+c.move_to(592, 520); c.show_text("Home Assistant · HACS")
+surf.write_to_png("social-preview.png")
