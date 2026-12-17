@@ -27,6 +27,9 @@ OPT_AUTHORITY_MAX = "authority_max"
 OPT_DOWN_MAX_STEPS = "down_max_steps"
 OPT_WEIGHT_DOWN = "weight_down"
 OPT_LEAD_HOURS = "lead_hours"
+OPT_LEAD_AUTO = "lead_auto"
+OPT_LEAD_MAX = "lead_max"
+OPT_MAE_LIMIT = "mae_limit"
 OPT_GAIN_FF = "gain_ff"
 OPT_WIND_COEF = "wind_coef"
 OPT_SUN_GAIN = "sun_gain"
@@ -39,7 +42,10 @@ DEFAULT_OPTIONS = {
     OPT_AUTHORITY_MAX: 4,
     OPT_DOWN_MAX_STEPS: 2,
     OPT_WEIGHT_DOWN: 0.5,
-    OPT_LEAD_HOURS: 4.0,
+    OPT_LEAD_HOURS: 8.0,
+    OPT_LEAD_AUTO: True,
+    OPT_LEAD_MAX: 12.0,
+    OPT_MAE_LIMIT: 0.8,
     OPT_GAIN_FF: 0.5,
     OPT_WIND_COEF: 0.12,
     OPT_SUN_GAIN: 3.0,

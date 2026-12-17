@@ -33,7 +33,10 @@ from .const import (
     OPT_DOWN_MAX_OFFSET,
     OPT_FOLLOW_SETPOINT,
     OPT_GAIN_FF,
+    OPT_LEAD_AUTO,
     OPT_LEAD_HOURS,
+    OPT_LEAD_MAX,
+    OPT_MAE_LIMIT,
     OPT_SUN_GAIN,
     OPT_TARGET,
     OPT_UP_MIN_OFFSET,
@@ -116,6 +119,9 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             authority_max=int(self._opt(OPT_AUTHORITY_MAX)),
             down_max_steps=int(self._opt(OPT_DOWN_MAX_STEPS)),
             lead_hours=float(self._opt(OPT_LEAD_HOURS)),
+            lead_auto=bool(self._opt(OPT_LEAD_AUTO)),
+            lead_max=float(self._opt(OPT_LEAD_MAX)),
+            mae_limit=float(self._opt(OPT_MAE_LIMIT)),
             gain_ff=float(self._opt(OPT_GAIN_FF)),
             wind_coef=float(self._opt(OPT_WIND_COEF)),
             sun_gain=float(self._opt(OPT_SUN_GAIN)),
@@ -313,6 +319,9 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pv_ratio=self._pv_ratio(),
                 shadow=not live,
             )
+            note = self.controller.adapt_lead(now, self.recorder.accuracy())
+            if note:
+                _LOGGER.info(note)
             decision = self.controller.step(inp)
             self.controller.evaluate_day(now, shadow=not live)
 
@@ -435,6 +444,9 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "plan_changes": d.plan_changes,
             "history": self.recorder.series(),
             "forecast_accuracy": self.recorder.accuracy(),
+            "lead_hours": self.controller.lead(),
+            "lead_good": self.controller.lead_good,
+            "lead_auto": self.controller.params.lead_auto,
             "stats": stats,
             "log_only": log_only,
             "last_write": self.controller.last_write.isoformat()

@@ -40,7 +40,10 @@
           "weight_down": "Weight of the zone downstairs (0-1)",
           "authority_max": "Largest raise above the base curve (steps)",
           "down_max_steps": "Largest lowering below the base curve (steps)",
-          "lead_hours": "Forecast lead time (hours)",
+          "lead_hours": "Forecast lead time (hours), start/manual",
+          "lead_auto": "Choose lead time automatically from accuracy",
+          "lead_max": "Longest lead time (hours)",
+          "mae_limit": "Highest mean error for a lead time to count as good (°C)",
           "gain_ff": "Forecast feed-forward gain (0-1)",
           "wind_coef": "Wind effect (°C per m/s)",
           "sun_gain": "Sun effect at full sun (°C)"

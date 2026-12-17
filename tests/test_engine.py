@@ -431,3 +431,67 @@ def test_down_limit_zero_means_baseline_is_floor():
     d = c.step(inputs(down=24.0, up=22.5))
     assert d.delta >= 0 and d.recommended >= 42.0
     assert all(pt["curve"] >= 42.0 for pt in d.long_plan)
+
+
+# --- adaptiv framförhållning -----------------------------------------------
+def _acc(**kw):
+    base = {"3h": {"n": 40, "mae": 0.3, "bias": 0.0}}
+    base.update(kw)
+    return base
+
+
+def test_lead_starts_at_8_and_promotes_to_12_when_accurate():
+    c = Controller(params(lead_auto=True, lead_max=12.0, mae_limit=0.8))
+    c.adapt_lead(T0, _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.1}}))
+    assert c.lead_eff == 8 and c.lead() == 8.0 and c.lead_good
+    note = c.adapt_lead(
+        T0 + timedelta(hours=1),
+        _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.1}, "12h": {"n": 10, "mae": 0.6, "bias": 0.2}}),
+    )
+    assert c.lead_eff == 12 and "upp" in note
+
+
+def test_lead_stays_at_8_without_enough_samples_or_with_bad_error():
+    c = Controller(params(lead_auto=True))
+    acc = _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.0}, "12h": {"n": 3, "mae": 0.2, "bias": 0.0}})
+    c.adapt_lead(T0, acc)
+    c.adapt_lead(T0 + timedelta(hours=7), acc)
+    assert c.lead_eff == 8
+    acc["12h"] = {"n": 12, "mae": 1.4, "bias": 0.0}
+    c.adapt_lead(T0 + timedelta(hours=14), acc)
+    assert c.lead_eff == 8
+
+
+def test_lead_demotes_when_current_level_gets_bad_and_respects_dwell():
+    c = Controller(params(lead_auto=True))
+    good = _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.0}, "12h": {"n": 12, "mae": 0.6, "bias": 0.0}})
+    c.adapt_lead(T0, good)
+    c.adapt_lead(T0 + timedelta(hours=1), good)
+    assert c.lead_eff == 12
+    bad = _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.0}, "12h": {"n": 12, "mae": 1.5, "bias": 0.0}})
+    c.adapt_lead(T0 + timedelta(hours=2), bad)  # inom 6 h: ingen ändring
+    assert c.lead_eff == 12
+    c.adapt_lead(T0 + timedelta(hours=8), bad)
+    assert c.lead_eff == 8 and not c.lead_good
+
+
+def test_lead_manual_mode_unchanged_and_persisted():
+    c = Controller(params(lead_auto=False, lead_hours=6.0))
+    c.adapt_lead(T0, _acc())
+    assert c.lead() == 6.0 and not c.lead_good
+    a = Controller(params(lead_auto=True))
+    a.adapt_lead(T0, _acc(**{"8h": {"n": 20, "mae": 0.4, "bias": 0.0}}))
+    b = Controller(params(lead_auto=True))
+    b.load(a.to_dict())
+    assert b.lead_eff == a.lead_eff == 8 and b.lead_good
+
+
+def test_good_lead_gives_stronger_ff_and_bigger_range_but_not_below_down_limit():
+    fc = {"a": ramp_forecast(-6.0, 4.0, hours=20)}
+    base = Controller(params(authority_max=4, down_max_steps=2, lead_auto=False, lead_hours=8.0))
+    boosted = Controller(params(authority_max=4, down_max_steps=2, lead_auto=True))
+    boosted.lead_eff, boosted.lead_good = 12, True
+    assert boosted.gain() > base.gain()
+    d = boosted.step(inputs(forecasts=fc, outdoor=-6.0, down=21.0, up=21.0))
+    assert d.authority == 3  # 2 + 1 när prognosen verifierats
+    assert d.recommended >= 40.0  # nedre taket gäller alltid

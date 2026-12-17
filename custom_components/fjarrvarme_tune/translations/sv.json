@@ -40,7 +40,10 @@
           "weight_down": "Vikt för zonen nere (0-1)",
           "authority_max": "Största höjning över grundkurvan (steg)",
           "down_max_steps": "Största sänkning under grundkurvan (steg)",
-          "lead_hours": "Prognoshorisont (timmar)",
+          "lead_hours": "Prognoshorisont (timmar), start/manuell",
+          "lead_auto": "Välj prognoshorisont automatiskt efter träffsäkerhet",
+          "lead_max": "Längsta prognoshorisont (timmar)",
+          "mae_limit": "Högsta medelfel för att en horisont räknas som bra (°C)",
           "gain_ff": "Framkoppling från prognos (0-1)",
           "wind_coef": "Vindens påverkan (°C per m/s)",
           "sun_gain": "Solens påverkan vid full sol (°C)"

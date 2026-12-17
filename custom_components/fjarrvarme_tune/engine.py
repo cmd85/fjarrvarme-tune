@@ -107,6 +107,9 @@ class Params:
     authority_max: int = 4
     down_max_steps: int = 2  # längsta sänkning under grundkurvan (steg)
     lead_hours: float = 4.0
+    lead_auto: bool = False  # välj framförhållning automatiskt efter uppmätt träffsäkerhet
+    lead_max: float = 12.0
+    mae_limit: float = 0.8  # högsta medelfel (°C) för att en horisont räknas som bra
     plan_hours: float = 48.0
     gain_ff: float = 0.5
     wind_coef: float = 0.12  # °C lägre "känd" utetemp per m/s vind
@@ -168,7 +171,11 @@ class Decision:
 # Historik: vad hände och hur rätt blev prognosen?
 # ---------------------------------------------------------------------------
 HISTORY_HOURS = 48
-PREDICT_LEADS = (3, 6)
+PREDICT_LEADS = (3, 6, 8, 12, 24)
+LEAD_LADDER = (4, 8, 12)
+LEAD_MIN_SAMPLES = 8
+LEAD_DWELL = timedelta(hours=6)
+GAIN_BOOST = 0.4  # extra framkoppling vid verifierat bra framförhållning på 12 h
 
 
 def _hour_key(when: datetime) -> str:
@@ -293,6 +300,9 @@ class Controller:
         self.delta: int = 0  # vad som faktiskt är applicerat nu (steg på minus12)
         self.integral: float = 0.0  # °C*h
         self.authority: int = 2
+        self.lead_eff: int | None = None
+        self.lead_good: bool = False
+        self.lead_changed: datetime | None = None
         self.good_days: int = 0
         self.last_eval_date: str | None = None
         self.last_write: datetime | None = None
@@ -309,6 +319,9 @@ class Controller:
             "delta": self.delta,
             "integral": self.integral,
             "authority": self.authority,
+            "lead_eff": self.lead_eff,
+            "lead_good": self.lead_good,
+            "lead_changed": self.lead_changed.isoformat() if self.lead_changed else None,
             "good_days": self.good_days,
             "last_eval_date": self.last_eval_date,
             "last_write": self.last_write.isoformat() if self.last_write else None,
@@ -321,6 +334,11 @@ class Controller:
         self.delta = int(data.get("delta", 0))
         self.integral = float(data.get("integral", 0.0))
         self.authority = int(data.get("authority", 2))
+        le = data.get("lead_eff")
+        self.lead_eff = int(le) if le else None
+        self.lead_good = bool(data.get("lead_good", False))
+        lc = data.get("lead_changed")
+        self.lead_changed = datetime.fromisoformat(lc) if lc else None
         self.good_days = int(data.get("good_days", 0))
         self.last_eval_date = data.get("last_eval_date")
         lw = data.get("last_write")
@@ -335,6 +353,9 @@ class Controller:
         self.pending.clear()
         self.integral = 0.0
         self.authority = 2
+        self.lead_eff = None
+        self.lead_good = False
+        self.lead_changed = None
         self.good_days = 0
         self.history.clear()
         self.ticks.clear()
@@ -466,7 +487,7 @@ class Controller:
         plan: list[dict[str, Any]] = []
         eff_weighted = 0.0
         eff_weight_sum = 0.0
-        hours = max(1, int(math.ceil(p.lead_hours)))
+        hours = max(1, int(math.ceil(self.lead())))
         for k in range(1, hours + 1):
             when = now + timedelta(hours=k)
             b = self.blended(inp.forecasts, when)
@@ -487,7 +508,7 @@ class Controller:
         s_ff = 0.0
         if eff_weight_sum:
             future_eff = eff_weighted / eff_weight_sum
-            s_ff = -p.gain_ff * slope * (future_eff - outdoor)
+            s_ff = -self.gain() * slope * (future_eff - outdoor)
 
         # Återkoppling (PI + derivata på innetemperaturen)
         error = p.target - control
@@ -499,6 +520,9 @@ class Controller:
         s_fb_pre = p.kp * error_db + p.ki * self.integral - p.kd * trend
         weight = curve_weight(outdoor)
         authority = int(clamp(self.authority, 1, p.authority_max))
+        if self.lead_good and p.lead_auto:
+            # Verifierat bra prognos 8-12 h framåt: lite större spann (uppåt; nedåt har eget tak)
+            authority = min(p.authority_max, authority + 1)
         limit_supply = authority * max(weight, p.min_weight)
         saturated = abs(s_ff + s_fb_pre) >= limit_supply and (s_ff + s_fb_pre) * error_db > 0
         if not saturated:
@@ -593,7 +617,7 @@ class Controller:
         """
         p = self.params
         horizon = max(1, int(p.plan_hours))
-        lead = max(1, int(math.ceil(p.lead_hours)))
+        lead = max(1, int(math.ceil(self.lead())))
         eff_by_k: dict[int, tuple[float, float]] = {}
         for k in range(1, horizon + lead + 1):
             when = inp.now + timedelta(hours=k)
@@ -621,7 +645,7 @@ class Controller:
             if weight < p.min_weight:
                 delta = 0
             else:
-                s_ff = -p.gain_ff * slope * (ahead - eff)
+                s_ff = -self.gain() * slope * (ahead - eff)
                 delta = int(
                     clamp(round(s_ff / weight), -min(authority, p.down_max_steps), authority)
                 )
@@ -639,6 +663,84 @@ class Controller:
                 changes.append({"time": when.isoformat(), "from": prev, "to": value})
                 prev = value
         return series, changes
+
+    # -- adaptiv framförhållning -------------------------------------------
+    def lead(self) -> float:
+        p = self.params
+        if p.lead_auto and self.lead_eff:
+            return float(self.lead_eff)
+        return p.lead_hours
+
+    def gain(self) -> float:
+        """Framkopplingens styrka: ökar när långa prognoser visat sig tillförlitliga."""
+        p = self.params
+        if p.lead_auto and self.lead_good and self.lead_eff:
+            frac = clamp((self.lead_eff - 4) / 8.0, 0.0, 1.0)
+            return min(1.0, p.gain_ff * (1.0 + GAIN_BOOST * frac))
+        return p.gain_ff
+
+    def _ladder(self) -> list[int]:
+        levels = [lv for lv in LEAD_LADDER if lv <= max(self.params.lead_max, LEAD_LADDER[0])]
+        return levels or [LEAD_LADDER[0]]
+
+    @staticmethod
+    def _acc_for(accuracy: dict[str, Any], level: int) -> dict[str, Any]:
+        key = "3h" if level == 4 else f"{level}h"
+        return accuracy.get(key) or {"n": 0, "mae": None, "bias": None}
+
+    def _is_good(self, stat: dict[str, Any]) -> bool:
+        lim = self.params.mae_limit
+        return (
+            stat.get("n", 0) >= LEAD_MIN_SAMPLES
+            and stat.get("mae") is not None
+            and stat["mae"] <= lim
+            and abs(stat.get("bias") or 0.0) <= lim * 0.75
+        )
+
+    def adapt_lead(self, now: datetime, accuracy: dict[str, Any]) -> str | None:
+        """Välj framförhållning (4, 8 eller 12 h) efter uppmätt träffsäkerhet.
+
+        Startar på 8 h. Går upp en nivå när nästa nivå mätts bra (medelfel och bias inom
+        marginalen) och ner en nivå om nuvarande nivå blir klart sämre. Högst ett byte per 6 h.
+        Returnerar en kort förklaring när nivån ändras.
+        """
+        p = self.params
+        if not p.lead_auto:
+            self.lead_good = False
+            return None
+        ladder = self._ladder()
+        if self.lead_eff not in ladder:
+            start = min(ladder, key=lambda lv: abs(lv - min(8.0, p.lead_max)))
+            self.lead_eff = start
+        idx = ladder.index(self.lead_eff)
+        cur = self._acc_for(accuracy, self.lead_eff)
+        self.lead_good = self.lead_eff >= 8 and self._is_good(cur)
+        if self.lead_changed and now - self.lead_changed < LEAD_DWELL:
+            return None
+        bad = (
+            cur.get("n", 0) >= LEAD_MIN_SAMPLES
+            and cur.get("mae") is not None
+            and cur["mae"] > p.mae_limit * 1.5
+        )
+        if bad and idx > 0:
+            self.lead_eff = ladder[idx - 1]
+            self.lead_changed = now
+            self.lead_good = False
+            return (
+                f"Framförhållning ned till {self.lead_eff} h: medelfel {cur['mae']} °C "
+                f"på {ladder[idx]} h är över marginalen."
+            )
+        if idx < len(ladder) - 1 and not bad:
+            nxt = self._acc_for(accuracy, ladder[idx + 1])
+            if self._is_good(nxt):
+                self.lead_eff = ladder[idx + 1]
+                self.lead_changed = now
+                self.lead_good = self._is_good(nxt)
+                return (
+                    f"Framförhållning upp till {self.lead_eff} h: medelfel {nxt['mae']} °C "
+                    f"(bias {nxt['bias']}) över {nxt['n']} prov är inom marginalen."
+                )
+        return None
 
     # -- delar --------------------------------------------------------------
     @staticmethod

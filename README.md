@@ -147,3 +147,15 @@ Två separata inställningar styr hur långt kurvan får flyttas från din grund
 
 - **Största höjning** (`authority_max`, standard 4): pluginet börjar på +2 och får upp till detta värde först när det visat att det klarar jobbet.
 - **Största sänkning** (`down_max_steps`, standard 2): hårt tak nedåt. Med grundkurva 42 går kurvan aldrig under 40, hur mycket mandat pluginet än har tjänat in. Sätt 0 om grundkurvan ska vara golv.
+
+## Automatisk framförhållning
+
+Pluginet väljer själv hur långt fram det litar på prognosen, utifrån vad det faktiskt uppmätt hos dig (`forecast_accuracy`, medelfel och bias per horisont: 3, 6, 8, 12 och 24 h).
+
+- **Start:** 8 timmar.
+- **Upp till 12 h:** när prognosen 12 h fram mätts på minst 8 prov och medelfelet är högst `mae_limit` (standard 0,8 °C) med bias högst 75 % av det. Tidigast ca ett dygn efter installation.
+- **Ned en nivå:** om nuvarande nivå blir klart sämre (medelfel över 1,5 gånger gränsen). Högst ett byte per 6 timmar.
+- **Belöning för verifierat bra framförhållning (8 h eller mer):** framkopplingen blir upp till 40 % starkare vid 12 h, och spannet från grundkurvan blir ett steg större, i båda riktningarna. Det nedre taket (`down_max_steps`, standard 2 steg under grundkurvan) gäller alltid, så kurvan går aldrig under det du ställt in.
+- Stäng av `lead_auto` för att i stället ha en fast horisont (`lead_hours`).
+
+Vad pluginet valt syns på sensorn "Nästa planerade kurvändring" (`lead_hours`, `lead_good`, `lead_auto`).
