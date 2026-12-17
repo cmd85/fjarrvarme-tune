@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CoreState, HomeAssistant
 
 from .const import PLATFORMS
 from .coordinator import TuneConfigEntry, TuneCoordinator
@@ -16,6 +16,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Vid uppstart: läs om direkt när Home Assistant är klart, så att MyUplink och
+    # väderintegrationerna hunnit starta innan vi bedömer läget.
+    if hass.state is not CoreState.running:
+
+        async def _refresh_when_started(_event: object) -> None:
+            await coordinator.async_request_refresh()
+
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _refresh_when_started)
+        )
     # Lämna kurvan som användaren hade den om Home Assistant stängs ner.
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_on_stop)

@@ -67,6 +67,7 @@ DEFAULT_ENTITIES = {
 }
 
 UPDATE_INTERVAL = timedelta(minutes=5)
+RETRY_FIRST = timedelta(seconds=30)  # första omförsöket när indata saknas (t.ex. efter omstart)
 FORECAST_REFRESH = timedelta(minutes=15)
 VERIFY_AFTER = timedelta(minutes=10)
 STALE_RESTORE_AFTER = timedelta(minutes=60)

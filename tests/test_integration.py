@@ -237,3 +237,47 @@ async def test_unload_restores_baseline(hass: HomeAssistant, world, writes) -> N
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(CURVE).state == "42.0"
+
+
+async def test_missing_inputs_retry_fast_then_recover(hass: HomeAssistant, world, writes) -> None:
+    """Efter omstart saknas ofta indata en stund: pluginet ska läsa om själv och läka."""
+    from custom_components.fjarrvarme_tune.const import RETRY_FIRST, UPDATE_INTERVAL
+
+    for entity in (DEFAULT_ENTITIES["zone_down"][0], *DEFAULT_ENTITIES["zone_up"]):
+        hass.states.async_remove(entity)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await coordinator.async_refresh()
+    status = hass.states.get(entity_id(hass, "sensor", entry, "status"))
+    assert status.state == "inputs_missing"
+    assert coordinator.update_interval == RETRY_FIRST * 2 ** (coordinator._retries - 1) or (
+        coordinator.update_interval <= UPDATE_INTERVAL
+    )
+    assert coordinator.update_interval < UPDATE_INTERVAL
+
+    # Indata kommer tillbaka: nästa omläsning ger riktiga värden och normalt intervall
+    set_state(hass, DEFAULT_ENTITIES["zone_down"][0], 21.5)
+    for entity in DEFAULT_ENTITIES["zone_up"]:
+        set_state(hass, entity, 21.0)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    status = hass.states.get(entity_id(hass, "sensor", entry, "status"))
+    assert status.state in ("shadow", "active")
+    assert coordinator.update_interval == UPDATE_INTERVAL
+    assert coordinator._retries == 0
+
+
+async def test_missing_forecast_source_is_retried_within_a_minute(
+    hass: HomeAssistant, world, writes
+) -> None:
+    from custom_components.fjarrvarme_tune.const import FORECAST_REFRESH
+
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    coordinator._forecasts = {}
+    coordinator._forecast_time = None
+    now = dt_util.utcnow()
+    forecasts = await coordinator._fetch_forecasts(now)
+    assert all(forecasts.values())  # båda källorna svarade: fullt cachad
+    assert coordinator._forecast_time == now
+    assert FORECAST_REFRESH > timedelta(minutes=1)

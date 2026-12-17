@@ -44,6 +44,7 @@ from .const import (
     OPT_WIND_COEF,
     STALE_RESTORE_AFTER,
     STORAGE_VERSION,
+    RETRY_FIRST,
     UPDATE_INTERVAL,
     VERIFY_AFTER,
     WRITE_TIMEOUT,
@@ -93,6 +94,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._forecast_time: datetime | None = None
         self._pending: dict[str, Any] | None = None
         self._missing_since: datetime | None = None
+        self._retries = 0
         self._lock = asyncio.Lock()
 
     # -- konfiguration ------------------------------------------------------
@@ -226,7 +228,9 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result[entity_id] = points
         if result:
             self._forecasts = result
-            self._forecast_time = now
+            complete = all(result.get(e) for e in self._cfg[CONF_WEATHER])
+            # Saknas en källa (t.ex. direkt efter omstart) försöker vi igen om en minut.
+            self._forecast_time = now if complete else now - FORECAST_REFRESH + timedelta(minutes=1)
         return self._forecasts
 
     def _pv_ratio(self) -> float | None:
@@ -345,10 +349,35 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             self.status = decision.status
         self.last_decision = decision
+        self._schedule_retry(decision, outdoor, down, up, forecasts)
         self.recorder.sample(now, outdoor, current, up, down)
         self.recorder.predict(now, decision.long_plan)
         self._save()
         return self._snapshot(now, decision, current, down, up, outdoor, target)
+
+    def _schedule_retry(
+        self,
+        decision: Decision,
+        outdoor: float | None,
+        down: float | None,
+        up: float | None,
+        forecasts: dict[str, list[ForecastPoint]],
+    ) -> None:
+        """Läs om tätare (30 s, sedan allt glesare) tills alla indata finns, annars var 5:e minut."""
+        missing = (
+            decision.status == "inputs_missing"
+            or outdoor is None
+            or down is None
+            or up is None
+            or not any(forecasts.values())
+        )
+        if not missing:
+            self._retries = 0
+            self.update_interval = UPDATE_INTERVAL
+            return
+        step = RETRY_FIRST * (2 ** min(self._retries, 4))
+        self._retries += 1
+        self.update_interval = min(step, UPDATE_INTERVAL)
 
     async def _handle_pending_and_external(self, now: datetime, current: float | None) -> None:
         if current is None:

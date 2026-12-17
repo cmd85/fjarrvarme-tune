@@ -161,3 +161,7 @@ Pluginet väljer själv hur långt fram det litar på prognosen, utifrån vad de
 - Stäng av `lead_auto` för att i stället ha en fast horisont (`lead_hours`).
 
 Vad pluginet valt syns på sensorn "Nästa planerade kurvändring" (`lead_hours`, `lead_good`, `lead_auto`).
+
+## Efter omstart
+
+Direkt efter en omstart har MyUplink och väderintegrationerna ofta inte hunnit starta. Pluginet läser då om av sig själv: det väntar på att Home Assistant är klart, försöker igen efter 30 sekunder och sedan allt glesare (30 s, 1, 2, 4 och 5 min) tills alla indata finns, och en väderkälla som saknas hämtas om efter en minut i stället för femton. Under tiden visas status `inputs_missing`. Kurvan är återställd till din grundkurva när Home Assistant startar om, och pluginet sätter den igen så fort indata finns och det behövs.
