@@ -14,7 +14,7 @@ def draw(size, dark=False):
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     c = cairo.Context(surf)
     c.scale(s, s)
-    # blå cirkel
+    # blue circle
     c.arc(256, 256, 256, 0, 2 * math.pi)
     g = cairo.LinearGradient(0, 0, 0, 512)
     if dark:
@@ -23,32 +23,32 @@ def draw(size, dark=False):
         g.add_color_stop_rgb(0, 0.12, 0.46, 0.74); g.add_color_stop_rgb(1, 0.05, 0.27, 0.50)
     c.set_source(g); c.fill()
 
-    # hus (vitt)
+    # house (white)
     c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND)
     c.set_source_rgb(1, 1, 1)
     rrect(c, 132, 232, 248, 170, 22); c.fill()
     c.set_line_width(40)
     c.move_to(92, 258); c.line_to(256, 104); c.line_to(420, 258); c.stroke()
-    # skorsten
+    # chimney
     rrect(c, 332, 120, 34, 64, 8); c.fill()
 
-    # termometer i huset
+    # thermometer in the house
     blue = (0.08, 0.33, 0.58)
     c.set_source_rgb(*blue)
-    rrect(c, 236, 214, 40, 128, 20); c.fill()           # rör
-    c.arc(256, 360, 38, 0, 2 * math.pi); c.fill()       # kula
+    rrect(c, 236, 214, 40, 128, 20); c.fill()           # tube
+    c.arc(256, 360, 38, 0, 2 * math.pi); c.fill()       # bulb
     c.set_source_rgb(1, 1, 1)
-    rrect(c, 246, 224, 20, 118, 10); c.fill()           # insida
+    rrect(c, 246, 224, 20, 118, 10); c.fill()           # inner part
     c.arc(256, 360, 28, 0, 2 * math.pi); c.fill()
-    c.set_source_rgb(0.93, 0.25, 0.14)                  # kvicksilver
+    c.set_source_rgb(0.93, 0.25, 0.14)                  # mercury
     rrect(c, 250.5, 268, 11, 92, 5.5); c.fill()
     c.arc(256, 360, 22, 0, 2 * math.pi); c.fill()
-    # gradstreck
+    # scale marks
     c.set_source_rgb(*blue); c.set_line_width(8)
     for y in (238, 262, 286, 310):
         c.move_to(288, y); c.line_to(308, y); c.stroke()
 
-    # värmekurva under huset med justerad punkt
+    # heating curve under the house with an adjusted point
     c.set_source_rgba(1, 1, 1, 0.95); c.set_line_width(16)
     c.move_to(150, 434); c.curve_to(220, 438, 300, 448, 362, 458)
     c.stroke()
