@@ -82,24 +82,18 @@ största spann (standard 4 steg), prognoshorisont, framkoppling, vind och sol.
 
 ## Plan framåt (diagram)
 
-Sensorn **Nästa planerade kurvändring** visar när pluginet nästa gång *väntas* flytta
-`minus12` enligt prognosen. I attributen finns:
+Sensorn **Nästa planerade kurvändring** visar när pluginet nästa gång väntas ändra `minus12`. I attributen finns:
 
-- `series`: en post per timme över hela prognoshorisonten (ca 48 h) med prognosticerad
-  utetemperatur, effektiv temperatur (med vind och sol) och planerad `minus12`.
-- `changes`: listan över planerade ändringar, till exempel `40 → 38` klockan 03.
+- `series`: en post per timme över hela prognoshorisonten (ca 48 h) med prognosticerad utetemperatur, effektiv temperatur (med vind och sol) och planerad `minus12`. Första posten är "nu".
+- `changes`: listan över planerade ändringar, till exempel `39 → 41` klockan 03.
+- `history`: det som hände, per timme de senaste 48 timmarna.
 - `baseline_curve`: din grundkurva.
 
-Planen är **prognosdriven**: den visar vad vädret ensamt motiverar. Pluginets
-återkoppling mot den verkliga innetemperaturen går inte att förutsäga, så verkliga
-steg kan avvika, och de planerade stegen begränsas av samma mandat (±2 till ±4) som
-den skarpa styrningen. Planen räknas om var 5:e minut när prognosen ändras.
+Planen visar **vad pluginet tror just nu**: prognosen per timme plus dagens återkoppling från husets temperatur, som antas klinga av när huset närmar sig målet. Den följer samma gränser som den skarpa styrningen (spann, nedre tak, högst två steg i timmen) och räknas om varje cykel. När väder eller husets temperatur ändras ändras alltså planen med dem.
 
-**Facit i samma graf.** Pluginet loggar också timvis (senaste 48 h) verklig utetemperatur, kurvans faktiska värde, rumstemperaturerna och vad prognosen sa 3 och 6 timmar i förväg. Det ligger i attributet `history`, och `forecast_accuracy` ger medelfel (`mae`) och bias för prognosen på 3 och 6 timmar. Kortet ritar historiken till vänster om "Nu" och planen till höger, så du ser hur rätt prognosen blev.
+För att se den som diagram: installera `apexcharts-card` via Marketplace (Frontend) och klistra in [`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) som ett manuellt kort. Grafen visar tre linjer: utetemperatur (verklig bakåt, prognos framåt), kurvans faktiska värde och planerad kurva. Byt entitets-ID om dina inte börjar på `tvattstuga_`.
 
-För att se den som diagram: installera `apexcharts-card` via Marketplace (Frontend) och
-klistra in [`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) som ett manuellt kort.
-Byt entitets-ID om dina inte börjar på `tvattstuga_`.
+Attributet `forecast_accuracy` ger prognosens medelfel (`mae`) och bias per horisont.
 
 ## Säkerhet
 

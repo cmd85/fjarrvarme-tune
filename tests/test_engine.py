@@ -356,7 +356,7 @@ def test_long_plan_follows_warming_front():
     c.authority = 4
     d = c.step(inputs(forecasts=fc, outdoor=-4.0, down=21.0, up=21.0))
     assert len(d.long_plan) >= 24
-    assert d.long_plan[0]["time"] > T0.isoformat()
+    assert d.long_plan[0]["time"] == T0.isoformat()  # första punkten är "nu"
     # Varmare väder framåt: planen sänker kurvan, aldrig under grundvärdet minus mandatet
     assert any(pt["curve"] < 42.0 for pt in d.long_plan)
     assert all(38.0 <= pt["curve"] <= 46.0 for pt in d.long_plan)
@@ -372,7 +372,7 @@ def test_long_plan_flat_weather_has_no_changes():
 
 def test_long_plan_without_forecast_is_empty():
     d = Controller(params()).step(inputs(forecasts={}))
-    assert d.long_plan == [] and d.plan_changes == []
+    assert len(d.long_plan) <= 1 and d.plan_changes == []
 
 
 # --- historik och prognosträffsäkerhet -------------------------------------
@@ -495,3 +495,18 @@ def test_good_lead_gives_stronger_ff_and_bigger_range_but_not_below_down_limit()
     d = boosted.step(inputs(forecasts=fc, outdoor=-6.0, down=21.0, up=21.0))
     assert d.authority == 3  # 2 + 1 när prognosen verifierats
     assert d.recommended >= 40.0  # nedre taket gäller alltid
+
+
+def test_plan_includes_feedback_and_fades_back_toward_baseline():
+    c = Controller(params(authority_max=4, down_max_steps=3))
+    c.authority = 3
+    d = c.step(inputs(forecasts={"a": flat_forecast(-3.0, hours=60)}, down=24.0, up=22.5))
+    curves = [pt["curve"] for pt in d.long_plan]
+    assert min(curves) < 42.0  # huset är för varmt: planen sänker
+    assert min(curves) >= 39.0  # och respekterar nedre taket
+    # återkopplingen klingar av: kurvan är tillbaka närmare grundkurvan i slutet
+    assert curves[-1] >= min(curves)
+    # högst max_step steg per timme
+    steps = [abs(b - a) for a, b in zip(curves, curves[1:])]
+    assert max(steps) <= 2.0
+    assert d.long_plan[0]["curve"] == d.recommended

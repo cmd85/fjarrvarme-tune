@@ -175,6 +175,7 @@ PREDICT_LEADS = (3, 6, 8, 12, 24)
 LEAD_LADDER = (4, 8, 12)
 LEAD_MIN_SAMPLES = 8
 LEAD_DWELL = timedelta(hours=6)
+FB_TAU_HOURS = 12.0  # antagen tid för att återkopplingen ska klinga av i planen
 GAIN_BOOST = 0.4  # extra framkoppling vid verifierat bra framförhållning på 12 h
 
 
@@ -563,8 +564,11 @@ class Controller:
             gap=gap,
             plan=plan,
         )
+        planned_now = inp.curve_baseline + int(
+            clamp(round(s / weight), -min(authority, p.down_max_steps), authority)
+        ) if weight >= p.min_weight else inp.curve_baseline
         decision.long_plan, decision.plan_changes = self.forecast_plan(
-            inp, slope, authority
+            inp, slope, authority, s_fb, planned_now
         )
 
         # Översätt till steg på minus12
@@ -607,12 +611,14 @@ class Controller:
         return decision
 
     def forecast_plan(
-        self, inp: Inputs, slope: float, authority: int
+        self, inp: Inputs, slope: float, authority: int, s_fb: float, now_value: float
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Prognosdriven plan för kommande timmar.
+        """Förväntad kurva för kommande timmar: det vi tror just nu.
 
-        Visar vad *prognosen ensam* motiverar (framkoppling, utan återkoppling från
-        innetemperaturen, som inte går att förutsäga). Verkliga steg kan därför avvika.
+        Framkoppling (prognosen) per timme plus dagens återkoppling som antas klinga av när
+        huset närmar sig målet (tidskonstant FB_TAU_HOURS). Stegen följer samma gränser som
+        den skarpa styrningen (spann, nedre tak, högst ``max_step`` steg i timmen). Planen
+        räknas om varje cykel, så den justeras när väder eller husets temperatur ändras.
         Returnerar (tidsserie per timme, lista med planerade ändringar av minus12).
         """
         p = self.params
@@ -632,7 +638,16 @@ class Controller:
             )
         series: list[dict[str, Any]] = []
         changes: list[dict[str, Any]] = []
-        prev = inp.curve_current
+        low = -min(authority, p.down_max_steps)
+        prev = float(inp.curve_current if inp.curve_current is not None else now_value)
+        value = clamp(now_value, inp.curve_min, inp.curve_max)
+        series.append(
+            {
+                "time": inp.now.isoformat(),
+                "temp": round(inp.outdoor, 1) if inp.outdoor is not None else None,
+                "curve": value,
+            }
+        )
         for k in range(1, horizon + 1):
             if k not in eff_by_k:
                 break
@@ -643,13 +658,14 @@ class Controller:
             ahead = sum((j - k) * e for j, e in window) / sum(j - k for j, _ in window)
             weight = curve_weight(temp)
             if weight < p.min_weight:
-                delta = 0
+                target_delta = 0.0
             else:
                 s_ff = -self.gain() * slope * (ahead - eff)
-                delta = int(
-                    clamp(round(s_ff / weight), -min(authority, p.down_max_steps), authority)
-                )
-            value = clamp(inp.curve_baseline + delta, inp.curve_min, inp.curve_max)
+                s_k = s_ff + s_fb * math.exp(-k / FB_TAU_HOURS)
+                target_delta = clamp(round(s_k / weight), low, authority)
+            target = clamp(inp.curve_baseline + target_delta, inp.curve_min, inp.curve_max)
+            # Högst max_step steg per timme, som den skarpa styrningen
+            value = value + clamp(target - value, -p.max_step, p.max_step)
             when = inp.now + timedelta(hours=k)
             series.append(
                 {

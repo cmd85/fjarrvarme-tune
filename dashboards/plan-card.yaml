@@ -1,12 +1,14 @@
-# Kort för Lovelace som visar prognos och planerade ändringar av kurvan.
+# Kort för Lovelace: utetemperatur, faktisk kurva och planerad kurva (det vi tror just nu).
 # Kräver "apexcharts-card" (installeras via Inställningar -> Marketplace -> Frontend).
 # Byt entitets-ID om dina börjar på något annat än "tvattstuga_".
+#
+# Till vänster om "Nu": verklig utetemperatur och kurvans faktiska värde (senaste 48 h).
+# Till höger om "Nu": prognosticerad utetemperatur och planerad kurva (kommande 48 h).
 type: custom:apexcharts-card
 header:
   show: true
-  title: Fjärrvärme Tune – plan framåt
-  show_states: true
-  colorize_states: true
+  title: Fjärrvärme Tune – kurva och utetemperatur
+  show_states: false
 graph_span: 96h
 span:
   end: hour
@@ -27,24 +29,15 @@ yaxis:
     apex_config:
       title: { text: "Ute (°C)" }
 apex_config:
+  legend:
+    show: true
   stroke:
-    width: [3, 2, 2, 2, 2, 2, 3, 2, 2]
-    dashArray: [0, 0, 0, 5, 0, 4, 0, 0, 0]
+    width: [2, 3, 3]
+    dashArray: [0, 0, 5]
 series:
-  # Planerad kurva (prognosdriven, trappsteg)
+  # Utetemperatur: verklig bakåt, prognos framåt
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Planerad minus12
-    yaxis_id: curve
-    type: line
-    curve: stepline
-    color: "#e8590c"
-    show:
-      in_header: false
-    data_generator: |
-      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.curve]);
-  # Prognosticerad utetemperatur
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Ute (prognos)
+    name: Ute (verklig och prognos)
     yaxis_id: temp
     type: line
     curve: smooth
@@ -52,51 +45,13 @@ series:
     show:
       in_header: false
     data_generator: |
-      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.temp]);
-  # Effektiv utetemperatur (med vind och sol)
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Effektiv ute (vind/sol)
-    yaxis_id: temp
-    type: line
-    curve: smooth
-    color: "#74c0fc"
-    show:
-      in_header: false
-    data_generator: |
-      return (entity.attributes.series || []).map(p => [new Date(p.time).getTime(), p.eff]);
-  # Din grundkurva som referenslinje
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Grundkurva
-    yaxis_id: curve
-    type: line
-    color: "#868e96"
-    show:
-      in_header: false
-    data_generator: |
-      const s = entity.attributes.series || [];
-      const base = entity.attributes.baseline_curve;
-      return s.map(p => [new Date(p.time).getTime(), base]);
-  # --- Det som hände (senaste 48 h) ---
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Ute (verklig)
-    yaxis_id: temp
-    type: line
-    curve: smooth
-    color: "#0b7285"
-    show:
-      in_header: false
-    data_generator: |
-      return (entity.attributes.history || []).filter(p => p.outdoor !== undefined).map(p => [new Date(p.time).getTime(), p.outdoor]);
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Prognos 3 h i förväg
-    yaxis_id: temp
-    type: line
-    curve: smooth
-    color: "#4dabf7"
-    show:
-      in_header: false
-    data_generator: |
-      return (entity.attributes.history || []).filter(p => p.temp3 !== undefined).map(p => [new Date(p.time).getTime(), p.temp3]);
+      const a = entity.attributes;
+      const past = (a.history || []).filter(p => p.outdoor !== undefined)
+        .map(p => [new Date(p.time).getTime(), p.outdoor]);
+      const future = (a.series || []).filter(p => p.temp !== null && p.temp !== undefined)
+        .map(p => [new Date(p.time).getTime(), p.temp]);
+      return past.concat(future);
+  # Kurvan som faktiskt har gällt
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
     name: Kurva (faktisk)
     yaxis_id: curve
@@ -106,24 +61,17 @@ series:
     show:
       in_header: false
     data_generator: |
-      return (entity.attributes.history || []).filter(p => p.curve !== undefined).map(p => [new Date(p.time).getTime(), p.curve]);
+      return (entity.attributes.history || []).filter(p => p.curve !== undefined)
+        .map(p => [new Date(p.time).getTime(), p.curve]);
+  # Kurvan vi tror på just nu (räknas om varje cykel)
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Inne nere
-    yaxis_id: temp
+    name: Kurva (planerad)
+    yaxis_id: curve
     type: line
-    curve: smooth
-    color: "#37b24d"
+    curve: stepline
+    color: "#e8590c"
     show:
       in_header: false
     data_generator: |
-      return (entity.attributes.history || []).filter(p => p.down !== undefined).map(p => [new Date(p.time).getTime(), p.down]);
-  - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Inne uppe
-    yaxis_id: temp
-    type: line
-    curve: smooth
-    color: "#f59f00"
-    show:
-      in_header: false
-    data_generator: |
-      return (entity.attributes.history || []).filter(p => p.up !== undefined).map(p => [new Date(p.time).getTime(), p.up]);
+      return (entity.attributes.series || [])
+        .map(p => [new Date(p.time).getTime(), p.curve]);

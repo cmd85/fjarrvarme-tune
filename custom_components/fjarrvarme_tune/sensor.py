@@ -94,7 +94,7 @@ SENSORS: tuple[TuneSensorDescription, ...] = (
             "lead_hours": d.get("lead_hours"),
             "lead_good": d.get("lead_good"),
             "lead_auto": d.get("lead_auto"),
-            "note": "Prognosdriven plan utan återkoppling; verkliga steg kan avvika.",
+            "note": "Förväntad kurva med dagens läge och prognos; räknas om varje cykel.",
         },
     ),
     TuneSensorDescription(
