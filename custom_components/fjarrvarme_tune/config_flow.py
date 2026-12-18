@@ -1,4 +1,4 @@
-"""Installationsguide och inställningar."""
+"""Setup flow and options."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _box(minimum: float, maximum: float, step: float, unit: str | None = None) -
     config = NumberSelectorConfig(
         min=minimum, max=maximum, step=step, mode=NumberSelectorMode.BOX
     )
-    if unit is not None:  # None är inte en giltig enhet för selektorn
+    if unit is not None:  # None is not a valid unit for the selector
         config["unit_of_measurement"] = unit
     return NumberSelector(config)
 
@@ -118,8 +118,8 @@ class TuneOptionsFlow(OptionsFlow):
                 vol.Required(OPT_UP_MIN_OFFSET): _box(0, 3, 0.1, "°C"),
                 vol.Required(OPT_DOWN_MAX_OFFSET): _box(0.5, 5, 0.1, "°C"),
                 vol.Required(OPT_WEIGHT_DOWN): _box(0, 1, 0.05),
-                vol.Required(OPT_AUTHORITY_MAX): _box(1, 8, 1, "steg"),
-                vol.Required(OPT_DOWN_MAX_STEPS): _box(0, 8, 1, "steg"),
+                vol.Required(OPT_AUTHORITY_MAX): _box(1, 8, 1, "steps"),
+                vol.Required(OPT_DOWN_MAX_STEPS): _box(0, 8, 1, "steps"),
                 vol.Required(OPT_LEAD_AUTO): BooleanSelector(),
                 vol.Required(OPT_LEAD_HOURS): _box(1, 12, 0.5, "h"),
                 vol.Required(OPT_LEAD_MAX): _box(4, 12, 4, "h"),

@@ -1,4 +1,4 @@
-"""Gemensam basklass för entiteter."""
+"""Common base class for entities."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class TuneEntity(CoordinatorEntity[TuneCoordinator]):
             identifiers={(DOMAIN, coordinator.config_entry.entry_id)},
             name="Fjärrvärme Tune",
             manufacturer="cmd85",
-            model="Väderstyrd kurvjustering",
+            model="Weather-driven curve adjustment",
         )
 
     @property

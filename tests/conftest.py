@@ -1,10 +1,10 @@
-"""Gemensamma testinställningar."""
+"""Shared test settings."""
 
 from __future__ import annotations
 
 import pytest
 
-try:  # Home Assistant-testerna körs bara om pytest-homeassistant-custom-component finns
+try:  # The Home Assistant tests only run if pytest-homeassistant-custom-component is installed
     import pytest_homeassistant_custom_component  # noqa: F401
 
     HAS_HA = True

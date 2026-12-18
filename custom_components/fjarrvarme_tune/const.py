@@ -1,4 +1,4 @@
-"""Konstanter för Fjärrvärme Tune."""
+"""Constants for Fjärrvärme Tune."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ CONF_CURVE_WARM = "curve_warm_number"
 CONF_SETPOINT = "setpoint_number"
 CONF_PV = "pv_sensor"
 
-# Inställningar (config entry options)
+# Options (config entry options)
 OPT_FOLLOW_SETPOINT = "follow_setpoint"
 OPT_TARGET = "target"
 OPT_UP_MIN_OFFSET = "up_min_offset"
@@ -51,7 +51,7 @@ DEFAULT_OPTIONS = {
     OPT_SUN_GAIN: 3.0,
 }
 
-# Förslag i installationsguiden (anpassade till husets entiteter, kan ändras)
+# Suggestions in the setup flow (matched to this house's entities, can be changed)
 DEFAULT_ENTITIES = {
     CONF_OUTDOOR: "sensor.tallrisgatan_14_outdoor_temperature_sensor",
     CONF_ZONE_DOWN: ["sensor.smoke_sensor_vardagsrum_temperature"],
@@ -67,7 +67,7 @@ DEFAULT_ENTITIES = {
 }
 
 UPDATE_INTERVAL = timedelta(minutes=5)
-RETRY_FIRST = timedelta(seconds=30)  # första omförsöket när indata saknas (t.ex. efter omstart)
+RETRY_FIRST = timedelta(seconds=30)  # first retry when inputs are missing (e.g. after a restart)
 FORECAST_REFRESH = timedelta(minutes=15)
 VERIFY_AFTER = timedelta(minutes=10)
 STALE_RESTORE_AFTER = timedelta(minutes=60)

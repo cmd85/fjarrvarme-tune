@@ -1,4 +1,4 @@
-"""Fjärrvärme Tune: väderstyrd finjustering av värmekurvan i en CTS/MyUplink-fjärrvärmecentral."""
+"""Fjärrvärme Tune: weather-driven fine tuning of the heating curve of a CTS/MyUplink district heating unit."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # Vid uppstart: läs om direkt när Home Assistant är klart, så att MyUplink och
-    # väderintegrationerna hunnit starta innan vi bedömer läget.
+    # At startup: refresh as soon as Home Assistant has started, so MyUplink and the
+    # weather integrations are up before we assess the situation.
     if hass.state is not CoreState.running:
 
         async def _refresh_when_started(_event: object) -> None:
@@ -26,7 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool
         entry.async_on_unload(
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _refresh_when_started)
         )
-    # Lämna kurvan som användaren hade den om Home Assistant stängs ner.
+    # Leave the curve as the user had it when Home Assistant shuts down.
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_on_stop)
     )
@@ -41,7 +41,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> boo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> None:
-    """Rensa sparad inlärning när integrationen tas bort."""
+    """Remove stored learning data when the integration is removed."""
     from homeassistant.helpers.storage import Store
 
     from .const import DOMAIN, STORAGE_VERSION

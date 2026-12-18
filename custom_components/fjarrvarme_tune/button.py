@@ -1,4 +1,4 @@
-"""Knappar: återställ grundkurvan och glöm inlärt."""
+"""Buttons: restore the base curve and forget learned data."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class RestoreButton(TuneEntity, ButtonEntity):
         super().__init__(coordinator, "restore")
 
     async def async_press(self) -> None:
-        # Återställ och gå till skuggläge, annars skulle regulatorn direkt ändra kurvan igen.
+        # Restore and switch to shadow mode, otherwise the controller would change the curve again at once.
         await self.coordinator.async_set_shadow(True)
 
 

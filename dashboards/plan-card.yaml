@@ -1,13 +1,13 @@
-# Kort för Lovelace: utetemperatur, faktisk kurva och planerad kurva (det vi tror just nu).
-# Kräver "apexcharts-card" (installeras via Inställningar -> Marketplace -> Frontend).
-# Byt entitets-ID om dina börjar på något annat än "tvattstuga_".
+# Lovelace card: outdoor temperature, actual curve and planned curve (what we believe right now).
+# Requires "apexcharts-card" (install via Settings -> Marketplace -> Frontend).
+# Change the entity IDs if yours do not start with "tvattstuga_".
 #
-# Till vänster om "Nu": verklig utetemperatur och kurvans faktiska värde (senaste 48 h).
-# Till höger om "Nu": prognosticerad utetemperatur och planerad kurva (kommande 48 h).
+# Left of "Now": actual outdoor temperature and the actual curve value (last 48 h).
+# Right of "Now": forecast outdoor temperature and planned curve (next 48 h).
 type: custom:apexcharts-card
 header:
   show: true
-  title: Fjärrvärme Tune – kurva och utetemperatur
+  title: Fjärrvärme Tune – curve and outdoor temperature
   show_states: false
 graph_span: 96h
 span:
@@ -15,19 +15,19 @@ span:
   offset: +48h
 now:
   show: true
-  label: Nu
+  label: Now
 yaxis:
   - id: curve
     min: ~36
     max: ~48
     decimals: 0
     apex_config:
-      title: { text: "minus12 (°C vatten)" }
+      title: { text: "minus12 (°C water)" }
   - id: temp
     opposite: true
     decimals: 0
     apex_config:
-      title: { text: "Ute (°C)" }
+      title: { text: "Outdoor (°C)" }
 apex_config:
   legend:
     show: true
@@ -35,9 +35,9 @@ apex_config:
     width: [2, 3, 3]
     dashArray: [0, 0, 5]
 series:
-  # Utetemperatur: verklig bakåt, prognos framåt
+  # Outdoor temperature: actual in the past, forecast ahead
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Ute (verklig och prognos)
+    name: Outdoor (actual and forecast)
     yaxis_id: temp
     type: line
     curve: smooth
@@ -51,9 +51,9 @@ series:
       const future = (a.series || []).filter(p => p.temp !== null && p.temp !== undefined)
         .map(p => [new Date(p.time).getTime(), p.temp]);
       return past.concat(future);
-  # Kurvan som faktiskt har gällt
+  # The curve that has actually applied
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Kurva (faktisk)
+    name: Curve (actual)
     yaxis_id: curve
     type: line
     curve: stepline
@@ -63,9 +63,9 @@ series:
     data_generator: |
       return (entity.attributes.history || []).filter(p => p.curve !== undefined)
         .map(p => [new Date(p.time).getTime(), p.curve]);
-  # Kurvan vi tror på just nu (räknas om varje cykel)
+  # The curve we believe in right now (recalculated every cycle)
   - entity: sensor.tvattstuga_fjarrvarme_tune_nasta_planerade_kurvandring
-    name: Kurva (planerad)
+    name: Curve (planned)
     yaxis_id: curve
     type: line
     curve: stepline

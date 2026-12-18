@@ -1,4 +1,4 @@
-"""Samordnare: läser sensorer och prognoser, kör styrlogiken och skriver till kurvan."""
+"""Coordinator: reads sensors and forecasts, runs the control logic and writes to the curve."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _to_float(state: Any) -> float | None:
 
 
 class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Kör en styrcykel var femte minut."""
+    """Runs one control cycle every five minutes."""
 
     config_entry: TuneConfigEntry
 
@@ -83,7 +83,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.controller = Controller(self._params(21.0))
         self.recorder = Recorder()
         self.enabled = True
-        self.shadow = True  # skuggläge är standard
+        self.shadow = True  # shadow mode is the default
         self.baseline_curve: float | None = None
         self.baseline_warm: float | None = None
         self.pv_peak: float = 0.0
@@ -97,7 +97,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._retries = 0
         self._lock = asyncio.Lock()
 
-    # -- konfiguration ------------------------------------------------------
+    # -- configuration ------------------------------------------------------
     @property
     def _cfg(self) -> dict[str, Any]:
         return self.config_entry.data
@@ -129,7 +129,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             sun_gain=float(self._opt(OPT_SUN_GAIN)),
         )
 
-    # -- hjälpare -----------------------------------------------------------
+    # -- helpers -----------------------------------------------------------
     def _num(self, entity_id: str | None) -> float | None:
         if not entity_id:
             return None
@@ -139,7 +139,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         values = [v for v in (self._num(e) for e in entity_ids) if v is not None]
         return sum(values) / len(values) if values else None
 
-    # -- persistens ---------------------------------------------------------
+    # -- persistence ---------------------------------------------------------
     async def async_setup(self) -> None:
         data = await self._store.async_load() or {}
         self.enabled = data.get("enabled", True)
@@ -169,17 +169,17 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._store.async_save(self._payload())
 
     async def _init_baseline(self) -> None:
-        """Spara användarens egen kurva (grundkurvan) första gången vi ser den."""
+        """Store the user's own curve (the base curve) the first time we see it."""
         if self.baseline_curve is None:
             value = self._num(self._cfg[CONF_CURVE])
             if value is not None:
                 self.baseline_curve = value
-                _LOGGER.info("Grundkurva (minus12) sparad: %s", value)
+                _LOGGER.info("Base curve (minus12) saved: %s", value)
         if self.baseline_warm is None:
             self.baseline_warm = self._num(self._cfg.get(CONF_CURVE_WARM))
         self._save()
 
-    # -- väder --------------------------------------------------------------
+    # -- weather --------------------------------------------------------------
     async def _fetch_forecasts(self, now: datetime) -> dict[str, list[ForecastPoint]]:
         if self._forecast_time and now - self._forecast_time < FORECAST_REFRESH:
             return self._forecasts
@@ -198,8 +198,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         blocking=True,
                         return_response=True,
                     )
-            except Exception as err:  # noqa: BLE001 - en källa som fallerar får inte stoppa resten
-                _LOGGER.warning("Kunde inte hämta prognos från %s: %s", entity_id, err)
+            except Exception as err:  # noqa: BLE001 - one failing source must not stop the others
+                _LOGGER.warning("Could not fetch forecast from %s: %s", entity_id, err)
                 if entity_id in self._forecasts:
                     result[entity_id] = self._forecasts[entity_id]
                 continue
@@ -229,7 +229,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if result:
             self._forecasts = result
             complete = all(result.get(e) for e in self._cfg[CONF_WEATHER])
-            # Saknas en källa (t.ex. direkt efter omstart) försöker vi igen om en minut.
+            # If a source is missing (e.g. right after a restart) we try again in a minute.
             self._forecast_time = now if complete else now - FORECAST_REFRESH + timedelta(minutes=1)
         return self._forecasts
 
@@ -238,12 +238,12 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         value = self._num(entity_id)
         if value is None:
             return None
-        self.pv_peak = max(self.pv_peak * 0.9999, value)  # glömmer långsamt gamla toppar
+        self.pv_peak = max(self.pv_peak * 0.9999, value)  # slowly forgets old peaks
         if self.pv_peak < 0.2:
             return None
         return max(0.0, min(1.0, value / self.pv_peak))
 
-    # -- skrivning ----------------------------------------------------------
+    # -- writing ----------------------------------------------------------
     async def _write_curve(self, value: float) -> bool:
         try:
             async with asyncio.timeout(WRITE_TIMEOUT):
@@ -254,12 +254,12 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     blocking=True,
                 )
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Kunde inte skriva %s till kurvan: %s", value, err)
+            _LOGGER.warning("Could not write %s to the curve: %s", value, err)
             return False
         return True
 
     async def async_restore_baseline(self) -> bool:
-        """Skriv tillbaka användarens grundkurva. Returnerar True om kurvan nu är grundkurvan."""
+        """Write back the user's base curve. Returns True if the curve is now the base curve."""
         if self.baseline_curve is None:
             return True
         current = self._num(self._cfg[CONF_CURVE])
@@ -279,7 +279,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._save()
         return ok
 
-    # -- styrcykel ----------------------------------------------------------
+    # -- control cycle ----------------------------------------------------------
     async def _async_update_data(self) -> dict[str, Any]:
         async with self._lock:
             return await self._cycle()
@@ -300,14 +300,14 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self._handle_pending_and_external(now, current)
 
         live = self.enabled and not self.shadow
-        # Utanför skarpt läge ska kurvan vara användarens egen (t.ex. om pluginet stängts av
-        # medan Home Assistant var nere).
+        # Outside live mode the curve must be the user's own (e.g. if the plugin was turned off
+        # while Home Assistant was down).
         if not live and self.controller.delta != 0 and self._pending is None:
             await self.async_restore_baseline()
             current = self._num(self._cfg[CONF_CURVE])
         decision: Decision
         if self.baseline_curve is None or current is None:
-            decision = Decision("inputs_missing", "Kurvan (minus12) går inte att läsa.")
+            decision = Decision("inputs_missing", "The curve (minus12) cannot be read.")
         else:
             inp = Inputs(
                 now=now,
@@ -329,16 +329,16 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             decision = self.controller.step(inp)
             self.controller.evaluate_day(now, shadow=not live)
 
-        # Skriv endast om allt är i ordning
+        # Only write if everything is in order
         if live and decision.write and decision.new_value is not None and self._pending is None:
             if await self._write_curve(decision.new_value):
                 self.controller.committed(int(round(decision.new_value - self.baseline_curve)), now)
                 self._pending = {"expected": decision.new_value, "at": now, "retries": 0}
                 _LOGGER.info(
-                    "Kurvan (minus12) satt till %s: %s", decision.new_value, decision.reason
+                    "Curve (minus12) set to %s: %s", decision.new_value, decision.reason
                 )
             else:
-                decision.reason += " Skrivningen misslyckades."
+                decision.reason += " The write failed."
 
         await self._failsafe(now, decision, live)
 
@@ -363,7 +363,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         up: float | None,
         forecasts: dict[str, list[ForecastPoint]],
     ) -> None:
-        """Läs om tätare (30 s, sedan allt glesare) tills alla indata finns, annars var 5:e minut."""
+        """Refresh more often (30 s, then ever less often) until all inputs exist, otherwise every 5 minutes."""
         missing = (
             decision.status == "inputs_missing"
             or outdoor is None
@@ -395,8 +395,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._pending = None
                     self.shadow = True
                     self.error_text = (
-                        f"Kurvan blev inte {expected:g} trots två försök. "
-                        "Pluginet har gått tillbaka till skuggläge."
+                        f"The curve did not become {expected:g} after two attempts. "
+                        "The plugin has gone back to shadow mode."
                     )
                     persistent_notification.async_create(
                         self.hass,
@@ -405,11 +405,11 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         notification_id=f"{DOMAIN}_write_failed",
                     )
             return
-        # Ändrade användaren kurvan själv? Då blir det nya värdet grundkurva.
+        # Did the user change the curve themselves? Then the new value becomes the base curve.
         expected = (self.baseline_curve or current) + self.controller.delta
         if self.baseline_curve is not None and abs(current - expected) > TOLERANCE:
             _LOGGER.info(
-                "Kurvan ändrades utanför pluginet (%s -> %s). Nya värdet blir grundkurva.",
+                "The curve was changed outside the plugin (%s -> %s). The new value becomes the base curve.",
                 expected,
                 current,
             )
@@ -418,7 +418,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.controller.integral = 0.0
 
     async def _failsafe(self, now: datetime, decision: Decision, live: bool) -> None:
-        """Saknas indata länge ska grundkurvan tillbaka."""
+        """If inputs are missing for long, the base curve is restored."""
         if decision.status == "inputs_missing":
             self._missing_since = self._missing_since or now
             if (
@@ -426,7 +426,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 and self.controller.delta != 0
                 and now - self._missing_since >= STALE_RESTORE_AFTER
             ):
-                _LOGGER.warning("Indata saknas i över en timme: återställer grundkurvan.")
+                _LOGGER.warning("Inputs missing for over an hour: restoring the base curve.")
                 await self.async_restore_baseline()
         else:
             self._missing_since = None
@@ -484,7 +484,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "updated": now.isoformat(),
         }
 
-    # -- livscykel ----------------------------------------------------------
+    # -- lifecycle ----------------------------------------------------------
     async def async_set_enabled(self, enabled: bool) -> None:
         self.enabled = enabled
         self.error_text = None
@@ -507,7 +507,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.async_request_refresh()
 
     async def async_on_stop(self, _event: Event | None = None) -> None:
-        """Vid nedstängning av Home Assistant: försök lämna kurvan som användaren hade den."""
+        """When Home Assistant shuts down: try to leave the curve as the user had it."""
         if self.controller.delta != 0:
             await self.async_restore_baseline()
         await self.async_save_now()

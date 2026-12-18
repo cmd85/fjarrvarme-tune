@@ -3,6 +3,10 @@
 All notable changes to Fjärrvärme Tune. The release workflow publishes the section matching the
 version in `manifest.json` as the GitHub release notes, so add a section here for every new version.
 
+## [0.3.6]
+- English is now the default everywhere: README (Swedish version kept as `README.sv.md`), log and
+  status messages, code comments, tests and the dashboard card.
+
 ## [0.3.5]
 - The plan now shows what the controller currently expects: the weather forecast per hour plus today's
   feedback from the indoor temperature, which is assumed to fade out as the house approaches the target.

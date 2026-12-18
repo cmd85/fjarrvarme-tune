@@ -1,4 +1,4 @@
-"""Tester för styrlogiken (ren Python, ingen Home Assistant behövs)."""
+"""Tests for the control logic (pure Python, no Home Assistant needed)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def inputs(
     )
 
 
-# --- hjälpfunktioner --------------------------------------------------------
+# --- helpers --------------------------------------------------------
 def test_curve_weight():
     assert engine.curve_weight(-12) == pytest.approx(1.0)
     assert engine.curve_weight(-3) == pytest.approx(23 / 32)
@@ -129,7 +129,7 @@ def test_wind_raises_wanted_heat():
 
 def test_up_floor_blocks_lowering_even_if_down_overheats():
     c = Controller(params())
-    d = c.step(inputs(down=23.8, up=20.6))  # nere för varmt, uppe nära golvet
+    d = c.step(inputs(down=23.8, up=20.6))  # too warm downstairs, upstairs near the floor
     assert d.blocked_by == "up_floor"
     assert d.delta >= 0
     assert not d.write or d.new_value >= 42.0
@@ -143,7 +143,7 @@ def test_up_below_floor_raises():
 
 def test_down_max_blocks_raising_when_up_ok():
     c = Controller(params())
-    # kall prognos vill höja, men nere är redan över taket och uppe är OK
+    # cold forecast wants to raise, but downstairs is already above the ceiling and upstairs is OK
     d = c.step(
         inputs(down=23.2, up=20.9, shadow=True, forecasts={"a": ramp_forecast(-3, -20, hours=8)})
     )
@@ -169,7 +169,7 @@ def test_rate_limit_and_write_interval():
     # direkt efter: ingen ny skrivning (30 min mellan skrivningar)
     d2 = c.step(inputs(now=T0 + timedelta(minutes=5), down=17.0, up=17.0, current=d.new_value))
     assert not d2.write
-    # efter fönstret: nästa steg
+    # after the window: next step
     d3 = c.step(inputs(now=T0 + timedelta(minutes=45), down=17.0, up=17.0, current=d.new_value))
     assert d3.write
     assert d3.new_value > d.new_value
@@ -211,7 +211,7 @@ def test_shadow_never_writes():
 def test_forecast_error_learning():
     c = Controller(params())
     now = T0
-    # Källan "warm" förutsäger alltid 1 °C för varmt, tre timmar fram.
+    # The source "warm" always predicts 1 °C too warm, three hours ahead.
     for i in range(12):
         now = T0 + timedelta(hours=i)
         actual = -3.0
@@ -250,7 +250,7 @@ def test_authority_is_earned_and_lost():
             c.ticks.append((base + timedelta(minutes=5 * i), True, False))
         c.evaluate_day(base + timedelta(hours=23, minutes=55), shadow=False)
     assert c.authority == 3
-    # Uppe under golvet i över två timmar -> minskar
+    # Upstairs below the floor for over two hours -> decreases
     base = day + timedelta(days=5)
     c.ticks.clear()
     for i in range(288):
@@ -268,17 +268,17 @@ def test_imbalance_flag():
     assert flagged
 
 
-# --- slutna kretsen: enkel tvåzonsmodell ------------------------------------
+# --- closed loop: simple two-zone model ------------------------------------
 def simulate(use_controller: bool, days: int = 6):
-    """Golvvärme (trög) nere och radiatorer (snabbare) uppe.
+    """Floor heating (slow) downstairs and radiators (faster) upstairs.
 
-    Husets verkliga behov är linjärt: vatten = 21 + 0,57 * (21 - ute). Värmekurvan är
-    brantare (0,84 °C per °C) och därför för varm vid sträng kyla och för sval vid milt väder,
-    ungefär som i verkligheten. Efter två dygn blir det plötsligt mildare, och mitt på
-    dagarna värmer solen mer än pluginet känner till.
+    The real need of the house is linear: water = 21 + 0.57 * (21 - outdoor). The heating curve is
+    steeper (0.84 °C per °C) and therefore too warm in severe cold and too cool in mild weather,
+    roughly like in reality. After two days it suddenly gets milder, and in the middle of the
+    days the sun heats more than the plugin knows about.
     """
     base_m12, warm = 42.0, 15.0
-    a, b = 0.5, 0.57 * 0.5  # emitterkonduktans och förlustkonduktans
+    a, b = 0.5, 0.57 * 0.5  # emitter conductance and loss conductance
     cap = {"down": 8.0 * (a + b), "up": 3.0 * (a + b)}  # tidskonstant 8 h resp. 3 h
     temp = {"down": 21.0, "up": 21.0}
     delta = 0
@@ -341,23 +341,23 @@ def test_closed_loop_is_stable_and_no_worse_than_baseline():
     ctrl = simulate(True)
     print("baseline", base)
     print("styrd   ", ctrl)
-    # Skyddet för uppe får inte ge större underskott än grundkurvan
+    # The upstairs guard must not give a larger deficit than the base curve
     assert ctrl["max_up_deficit"] <= base["max_up_deficit"] + 0.1
-    # Få skrivningar (trögt system, ingen fladdrig reglering)
+    # Few writes (slow system, no flapping control)
     assert ctrl["writes"] < 6 * 24
-    # Och bättre träffsäkerhet mot målet än grundkurvan
+    # And better accuracy against the target than the base curve
     assert ctrl["mae"] < base["mae"]
 
 
-# --- långsiktig plan --------------------------------------------------------
+# --- long-term plan --------------------------------------------------------
 def test_long_plan_follows_warming_front():
     fc = {"a": ramp_forecast(-4.0, 6.0, hours=30)}
     c = Controller(params(authority_max=4))
     c.authority = 4
     d = c.step(inputs(forecasts=fc, outdoor=-4.0, down=21.0, up=21.0))
     assert len(d.long_plan) >= 24
-    assert d.long_plan[0]["time"] == T0.isoformat()  # första punkten är "nu"
-    # Varmare väder framåt: planen sänker kurvan, aldrig under grundvärdet minus mandatet
+    assert d.long_plan[0]["time"] == T0.isoformat()  # the first point is "now"
+    # Warmer weather ahead: the plan lowers the curve, never below the base value minus the range
     assert any(pt["curve"] < 42.0 for pt in d.long_plan)
     assert all(38.0 <= pt["curve"] <= 46.0 for pt in d.long_plan)
     assert d.plan_changes and d.plan_changes[0]["from"] == 42.0
@@ -375,13 +375,13 @@ def test_long_plan_without_forecast_is_empty():
     assert len(d.long_plan) <= 1 and d.plan_changes == []
 
 
-# --- historik och prognosträffsäkerhet -------------------------------------
+# --- history and forecast accuracy -------------------------------------
 def test_recorder_tracks_forecast_accuracy():
     from engine import Recorder
 
     rec = Recorder()
     c = Controller(params())
-    # Prognosen säger -2 °C, verkligheten blir -4 °C: bias +2
+    # The forecast says -2 °C, reality is -4 °C: bias +2
     fc = {"a": flat_forecast(-2.0, hours=12)}
     now = T0
     for step in range(0, 6 * 12):  # 6 timmar i 5-minuterssteg
@@ -396,7 +396,7 @@ def test_recorder_tracks_forecast_accuracy():
     series = rec.series()
     assert series and series[0]["outdoor"] == pytest.approx(-4.0)
     assert any("temp3" in row for row in series)
-    assert fc  # används
+    assert fc  # used
 
 
 def test_recorder_roundtrip_and_pruning():
@@ -411,7 +411,7 @@ def test_recorder_roundtrip_and_pruning():
     assert other.series() == rec.series()
 
 
-# --- asymmetriskt spann: upp mer, ned begränsat -----------------------------
+# --- asymmetric range: more upwards, limited downwards -----------------------------
 def test_never_below_down_limit_but_can_raise_more():
     c = Controller(params(authority_max=4, down_max_steps=2))
     c.authority = 4
@@ -421,7 +421,7 @@ def test_never_below_down_limit_but_can_raise_more():
     c2.authority = 4
     c2.integral = 5.0
     cold = c2.step(inputs(down=18.0, up=17.5, outdoor=-10.0, forecasts={"a": flat_forecast(-10.0)}))
-    assert cold.recommended > 44.0  # får gå över +2 när mandatet är större
+    assert cold.recommended > 44.0  # may go beyond +2 when the range is larger
     assert cold.recommended <= 46.0
 
 
@@ -433,7 +433,7 @@ def test_down_limit_zero_means_baseline_is_floor():
     assert all(pt["curve"] >= 42.0 for pt in d.long_plan)
 
 
-# --- adaptiv framförhållning -----------------------------------------------
+# --- adaptive forecast horizon -----------------------------------------------
 def _acc(**kw):
     base = {"3h": {"n": 40, "mae": 0.3, "bias": 0.0}}
     base.update(kw)
@@ -448,7 +448,7 @@ def test_lead_starts_at_8_and_promotes_to_12_when_accurate():
         T0 + timedelta(hours=1),
         _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.1}, "12h": {"n": 10, "mae": 0.6, "bias": 0.2}}),
     )
-    assert c.lead_eff == 12 and "upp" in note
+    assert c.lead_eff == 12 and "up to" in note
 
 
 def test_lead_stays_at_8_without_enough_samples_or_with_bad_error():
@@ -469,7 +469,7 @@ def test_lead_demotes_when_current_level_gets_bad_and_respects_dwell():
     c.adapt_lead(T0 + timedelta(hours=1), good)
     assert c.lead_eff == 12
     bad = _acc(**{"8h": {"n": 20, "mae": 0.5, "bias": 0.0}, "12h": {"n": 12, "mae": 1.5, "bias": 0.0}})
-    c.adapt_lead(T0 + timedelta(hours=2), bad)  # inom 6 h: ingen ändring
+    c.adapt_lead(T0 + timedelta(hours=2), bad)  # within 6 h: no change
     assert c.lead_eff == 12
     c.adapt_lead(T0 + timedelta(hours=8), bad)
     assert c.lead_eff == 8 and not c.lead_good
@@ -493,8 +493,8 @@ def test_good_lead_gives_stronger_ff_and_bigger_range_but_not_below_down_limit()
     boosted.lead_eff, boosted.lead_good = 12, True
     assert boosted.gain() > base.gain()
     d = boosted.step(inputs(forecasts=fc, outdoor=-6.0, down=21.0, up=21.0))
-    assert d.authority == 3  # 2 + 1 när prognosen verifierats
-    assert d.recommended >= 40.0  # nedre taket gäller alltid
+    assert d.authority == 3  # 2 + 1 once the forecast has been verified
+    assert d.recommended >= 40.0  # the lower limit always applies
 
 
 def test_plan_includes_feedback_and_fades_back_toward_baseline():
@@ -502,11 +502,11 @@ def test_plan_includes_feedback_and_fades_back_toward_baseline():
     c.authority = 3
     d = c.step(inputs(forecasts={"a": flat_forecast(-3.0, hours=60)}, down=24.0, up=22.5))
     curves = [pt["curve"] for pt in d.long_plan]
-    assert min(curves) < 42.0  # huset är för varmt: planen sänker
+    assert min(curves) < 42.0  # the house is too warm: the plan lowers
     assert min(curves) >= 39.0  # och respekterar nedre taket
-    # återkopplingen klingar av: kurvan är tillbaka närmare grundkurvan i slutet
+    # feedback fades out: the curve is back closer to the base curve at the end
     assert curves[-1] >= min(curves)
-    # högst max_step steg per timme
+    # at most max_step steps per hour
     steps = [abs(b - a) for a, b in zip(curves, curves[1:])]
     assert max(steps) <= 2.0
     assert d.long_plan[0]["curve"] == d.recommended

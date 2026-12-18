@@ -1,4 +1,4 @@
-"""Switchar: på/av och skuggläge."""
+"""Switches: on/off and shadow mode."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ async def async_setup_entry(
 
 
 class EnabledSwitch(TuneEntity, SwitchEntity):
-    """Av = grundkurvan skrivs tillbaka och pluginet gör ingenting."""
+    """Off = the base curve is written back and the plugin does nothing."""
 
     def __init__(self, coordinator: TuneCoordinator) -> None:
         super().__init__(coordinator, "enabled")
@@ -37,7 +37,7 @@ class EnabledSwitch(TuneEntity, SwitchEntity):
 
 
 class ShadowSwitch(TuneEntity, SwitchEntity):
-    """På = skuggläge: räknar och visar, men skriver inget till värmecentralen."""
+    """On = shadow mode: calculates and shows, but writes nothing to the heating unit."""
 
     def __init__(self, coordinator: TuneCoordinator) -> None:
         super().__init__(coordinator, "shadow")

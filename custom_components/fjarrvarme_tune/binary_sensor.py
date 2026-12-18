@@ -1,4 +1,4 @@
-"""Binärsensorer."""
+"""Binary sensors."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ async def async_setup_entry(
 
 
 class ImbalanceSensor(TuneEntity, BinarySensorEntity):
-    """På när golvvärmen nere och elementen uppe ligger långt isär under lång tid."""
+    """On when the floor heating downstairs and the radiators upstairs are far apart for a long time."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 

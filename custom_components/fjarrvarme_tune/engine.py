@@ -1,20 +1,20 @@
-"""Styrlogik för Fjärrvärme Tune.
+"""Control logic for Fjärrvärme Tune.
 
-Ren Python utan beroenden till Home Assistant, så att allt går att testa offline.
+Pure Python with no dependency on Home Assistant, so everything can be tested offline.
 
-Idé i korthet
--------------
-CTS-enheten räknar ut vattentemperaturen från en värmekurva (utetemperatur ->
-framledning). Kurvan har två ändpunkter: ``plus20`` (vid +20 °C ute) och
-``minus12`` (vid -12 °C ute). Pluginet lämnar kurvan ifred och flyttar bara
-punkten ``minus12`` ett par steg upp eller ner runt användarens grundvärde.
+The idea in short
+-----------------
+The CTS unit calculates the water temperature from a heating curve (outdoor temperature ->
+supply temperature). The curve has two end points: ``plus20`` (at +20 °C outdoors) and
+``minus12`` (at -12 °C outdoors). The plugin leaves the curve alone and only moves the
+``minus12`` point a couple of steps up or down around the user's base value.
 
-Ett steg på ``minus12`` ger olika stor effekt på vattentemperaturen beroende på
-utetemperaturen (se :func:`curve_weight`). Därför räknar pluginet först ut hur
-många grader *vatten* som önskas och översätter sedan till steg på ``minus12``.
+One step on ``minus12`` changes the water temperature by different amounts depending on the
+outdoor temperature (see :func:`curve_weight`). The plugin therefore first works out how many
+degrees of *water* temperature are wanted and then translates that into steps on ``minus12``.
 
-Önskad förskjutning = framkoppling (väderprognos) + återkoppling (innetemperatur),
-begränsad av skydd: värmen uppe får aldrig offras för att sänka värmen nere.
+Wanted shift = feed-forward (weather forecast) + feedback (indoor temperature),
+limited by guards: the heat upstairs is never sacrificed to lower the heat downstairs.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-CURVE_SPAN = 32.0  # kurvan går från +20 till -12 °C ute
+CURVE_SPAN = 32.0  # the curve runs from +20 to -12 °C outdoors
 MIN_PREDICTION_SAMPLES = 6
 PREDICTION_HORIZON_H = 3
 HISTORY_KEEP = timedelta(hours=3)
@@ -33,23 +33,23 @@ TICK_KEEP = timedelta(hours=26)
 
 
 # ---------------------------------------------------------------------------
-# Hjälpfunktioner
+# Helper functions
 # ---------------------------------------------------------------------------
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
 def curve_weight(outdoor: float) -> float:
-    """Hur stor del av en ändring på ``minus12`` som slår igenom vid denna utetemperatur.
+    """How much of a change to ``minus12`` takes effect at this outdoor temperature.
 
-    Kurvan är en rät linje mellan (+20 °C, plus20) och (-12 °C, minus12). Ändrar man
-    minus12 med d grader ändras vattnet med d * weight, där weight = (20 - T) / 32.
+    The curve is a straight line between (+20 °C, plus20) and (-12 °C, minus12). Changing
+    minus12 by d degrees changes the water by d * weight, where weight = (20 - T) / 32.
     """
     return clamp((20.0 - outdoor) / CURVE_SPAN, 0.0, 1.0)
 
 
 def solar_elevation(lat: float, lon: float, when: datetime) -> float:
-    """Solens höjd över horisonten i grader (NOAA:s förenklade formel)."""
+    """Sun elevation above the horizon in degrees (NOAA's simplified formula)."""
     when = when.astimezone(UTC)
     day = when.timetuple().tm_yday
     hour = when.hour + when.minute / 60 + when.second / 3600
@@ -80,7 +80,7 @@ def solar_elevation(lat: float, lon: float, when: datetime) -> float:
 
 
 def sun_factor(elevation: float, cloud_pct: float | None) -> float:
-    """0..1: hur mycket solvärme som når huset (solhöjd och molnighet)."""
+    """0..1: how much solar heat reaches the house (sun elevation and cloudiness)."""
     if elevation <= 0:
         return 0.0
     cloud = 0.0 if cloud_pct is None else clamp(cloud_pct, 0.0, 100.0)
@@ -88,11 +88,11 @@ def sun_factor(elevation: float, cloud_pct: float | None) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Datatyper
+# Data types
 # ---------------------------------------------------------------------------
 @dataclass
 class ForecastPoint:
-    time: datetime  # tidszonsmedveten
+    time: datetime  # timezone-aware
     temp: float
     wind_ms: float | None = None
     cloud: float | None = None
@@ -105,15 +105,15 @@ class Params:
     down_max: float
     weight_down: float = 0.5
     authority_max: int = 4
-    down_max_steps: int = 2  # längsta sänkning under grundkurvan (steg)
+    down_max_steps: int = 2  # largest lowering below the base curve (steps)
     lead_hours: float = 4.0
-    lead_auto: bool = False  # välj framförhållning automatiskt efter uppmätt träffsäkerhet
+    lead_auto: bool = False  # choose the forecast horizon automatically from measured accuracy
     lead_max: float = 12.0
-    mae_limit: float = 0.8  # högsta medelfel (°C) för att en horisont räknas som bra
+    mae_limit: float = 0.8  # highest mean error (°C) for a horizon to count as good
     plan_hours: float = 48.0
     gain_ff: float = 0.5
-    wind_coef: float = 0.12  # °C lägre "känd" utetemp per m/s vind
-    sun_gain: float = 3.0  # °C högre "känd" utetemp vid full sol
+    wind_coef: float = 0.12  # °C lower "known" outdoor temp per m/s of wind
+    sun_gain: float = 3.0  # °C higher "known" outdoor temp in full sun
     kp: float = 1.5
     ki: float = 0.5
     kd: float = 2.0
@@ -135,12 +135,12 @@ class Inputs:
     forecasts: dict[str, list[ForecastPoint]]
     lat: float
     lon: float
-    curve_baseline: float  # användarens grundvärde för minus12
+    curve_baseline: float  # the user's base value for minus12
     curve_warm: float  # plus20
-    curve_current: float  # vad minus12 är just nu
+    curve_current: float  # what minus12 is right now
     curve_min: float = 20.0
     curve_max: float = 90.0
-    pv_ratio: float | None = None  # 0..1 om solpaneler används som solsensor
+    pv_ratio: float | None = None  # 0..1 if solar panels are used as a sun sensor
     shadow: bool = True
 
 
@@ -148,9 +148,9 @@ class Inputs:
 class Decision:
     status: str  # shadow | active | idle | blocked | inputs_missing
     reason: str
-    shift_supply: float = 0.0  # önskad förskjutning av vattnet (°C)
-    delta: int = 0  # önskad förskjutning av minus12 (steg)
-    recommended: float | None = None  # önskat värde på minus12
+    shift_supply: float = 0.0  # wanted shift of the water temperature (°C)
+    delta: int = 0  # wanted shift of minus12 (steps)
+    recommended: float | None = None  # wanted value of minus12
     write: bool = False
     new_value: float | None = None
     blocked_by: str | None = None
@@ -168,15 +168,15 @@ class Decision:
 
 
 # ---------------------------------------------------------------------------
-# Historik: vad hände och hur rätt blev prognosen?
+# History: what happened and how right was the forecast?
 # ---------------------------------------------------------------------------
 HISTORY_HOURS = 48
 PREDICT_LEADS = (3, 6, 8, 12, 24)
 LEAD_LADDER = (4, 8, 12)
 LEAD_MIN_SAMPLES = 8
 LEAD_DWELL = timedelta(hours=6)
-FB_TAU_HOURS = 12.0  # antagen tid för att återkopplingen ska klinga av i planen
-GAIN_BOOST = 0.4  # extra framkoppling vid verifierat bra framförhållning på 12 h
+FB_TAU_HOURS = 12.0  # assumed time for the feedback to fade out in the plan
+GAIN_BOOST = 0.4  # extra feed-forward when a 12 h horizon has been verified as good
 
 
 def _hour_key(when: datetime) -> str:
@@ -184,7 +184,7 @@ def _hour_key(when: datetime) -> str:
 
 
 class Recorder:
-    """Timvis logg: faktisk utetemp, kurva, rumstemp och vad prognosen sa i förväg."""
+    """Hourly log: actual outdoor temp, curve, room temps and what the forecast said in advance."""
 
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
@@ -202,7 +202,7 @@ class Recorder:
             row["out_sum"] = row.get("out_sum", 0.0) + outdoor
             row["out_n"] = row.get("out_n", 0) + 1
         if curve is not None:
-            row["curve"] = curve  # sista värdet under timmen
+            row["curve"] = curve  # last value during the hour
         if up is not None:
             row["up"] = round(up, 2)
         if down is not None:
@@ -212,7 +212,7 @@ class Recorder:
             del self.rows[key]
 
     def predict(self, now: datetime, long_plan: list[dict[str, Any]]) -> None:
-        """Spara vad prognosen och planen sa för 3 och 6 timmar framåt (första gången per timme)."""
+        """Store what the forecast and plan said 3, 6, 8, 12 and 24 hours ahead (first time per hour)."""
         for entry in long_plan:
             when = datetime.fromisoformat(entry["time"])
             lead = round((when - now).total_seconds() / 3600.0)
@@ -236,7 +236,7 @@ class Recorder:
         return out
 
     def accuracy(self) -> dict[str, Any]:
-        """Prognosfel (prognos minus verklighet) för 3 och 6 timmar framåt."""
+        """Forecast error (forecast minus reality) for 3, 6, 8, 12 and 24 hours ahead."""
         result: dict[str, Any] = {}
         for lead in PREDICT_LEADS:
             errs = [
@@ -262,10 +262,10 @@ class Recorder:
 
 
 # ---------------------------------------------------------------------------
-# Inlärning av prognosfel
+# Learning of forecast errors
 # ---------------------------------------------------------------------------
 class SourceStats:
-    """Löpande fel (bias och medelabsolutfel) för en väderkälla."""
+    """Running error (bias and mean absolute error) for a weather source."""
 
     def __init__(self, bias: float = 0.0, mae: float | None = None, n: int = 0) -> None:
         self.bias = bias
@@ -291,14 +291,14 @@ class SourceStats:
 
 
 # ---------------------------------------------------------------------------
-# Regulatorn
+# The controller
 # ---------------------------------------------------------------------------
 class Controller:
-    """Håller inlärt tillstånd och räknar fram beslut. Inga sidoeffekter utanför objektet."""
+    """Holds learned state and works out decisions. No side effects outside the object."""
 
     def __init__(self, params: Params) -> None:
         self.params = params
-        self.delta: int = 0  # vad som faktiskt är applicerat nu (steg på minus12)
+        self.delta: int = 0  # what is actually applied now (steps on minus12)
         self.integral: float = 0.0  # °C*h
         self.authority: int = 2
         self.lead_eff: int | None = None
@@ -314,7 +314,7 @@ class Controller:
         self.ticks: deque[tuple[datetime, bool, bool]] = deque()  # (tid, ok, uppe_under_golv)
         self.gap_since: datetime | None = None
 
-    # -- persistens ---------------------------------------------------------
+    # -- persistence ---------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         return {
             "delta": self.delta,
@@ -362,11 +362,11 @@ class Controller:
         self.ticks.clear()
 
     def committed(self, delta: int, now: datetime) -> None:
-        """Anropas när en skrivning har bekräftats (eller när grundkurvan återställts)."""
+        """Called when a write has been confirmed (or when the base curve has been restored)."""
         self.delta = delta
         self.last_write = now
 
-    # -- väderkällor --------------------------------------------------------
+    # -- weather sources --------------------------------------------------------
     def _stats(self, name: str) -> SourceStats:
         return self.stats.setdefault(name, SourceStats())
 
@@ -391,7 +391,7 @@ class Controller:
     def blended(
         self, forecasts: dict[str, list[ForecastPoint]], when: datetime
     ) -> dict[str, Any] | None:
-        """Viktat medelvärde av alla källors prognos för en tidpunkt (biaskorrigerat)."""
+        """Weighted mean of all sources' forecasts for a point in time (bias-corrected)."""
         names = [n for n, pts in forecasts.items() if pts]
         if not names:
             return None
@@ -423,7 +423,7 @@ class Controller:
     def _learn(
         self, now: datetime, outdoor: float | None, forecasts: dict[str, list[ForecastPoint]]
     ) -> None:
-        """Jämför prognoser från för några timmar sedan med det som faktiskt hände."""
+        """Compare forecasts from a few hours ago with what actually happened."""
         if outdoor is not None:
             for name, entries in self.pending.items():
                 for key in list(entries):
@@ -444,7 +444,7 @@ class Controller:
             if key not in bucket and len(bucket) < 12:
                 bucket[key] = p.temp
 
-    # -- huvudsteg ----------------------------------------------------------
+    # -- main step ----------------------------------------------------------
     def step(self, inp: Inputs) -> Decision:
         p = self.params
         now = inp.now
@@ -453,19 +453,19 @@ class Controller:
             dt_h = clamp((now - self.last_step).total_seconds() / 3600.0, 0.0, 0.25)
         self.last_step = now
 
-        # Inlärning av prognosfel
+        # Learning of forecast errors
         self._learn(now, inp.outdoor, inp.forecasts)
 
-        # Styrsignal från de zoner vi följer
+        # Control signal from the zones we follow
         zones = [(inp.zone_down, p.weight_down), (inp.zone_up, 1.0 - p.weight_down)]
         usable = [(v, w) for v, w in zones if v is not None]
         if not usable:
             return Decision(
-                "inputs_missing", "Inga rumssensorer ger värden.", authority=self.authority
+                "inputs_missing", "No room sensors give values.", authority=self.authority
             )
         control = sum(v * w for v, w in usable) / sum(w for _, w in usable)
 
-        # Utetemperatur: egen givare i första hand, annars prognosen
+        # Outdoor temperature: own sensor first, otherwise the forecast
         blended_now = self.blended(inp.forecasts, now)
         outdoor = inp.outdoor
         if outdoor is None and blended_now is not None:
@@ -473,7 +473,7 @@ class Controller:
         if outdoor is None:
             return Decision(
                 "inputs_missing",
-                "Varken utegivare eller prognos ger värden.",
+                "Neither the outdoor sensor nor the forecast gives values.",
                 authority=self.authority,
             )
 
@@ -483,7 +483,7 @@ class Controller:
             gap = inp.zone_down - inp.zone_up
         imbalance = self._imbalance(now, gap, p)
 
-        # Framkoppling: effektiv utetemperatur de närmaste timmarna
+        # Feed-forward: effective outdoor temperature over the next hours
         slope = max((inp.curve_baseline - inp.curve_warm) / CURVE_SPAN, 0.0)
         plan: list[dict[str, Any]] = []
         eff_weighted = 0.0
@@ -497,7 +497,7 @@ class Controller:
             elev = solar_elevation(inp.lat, inp.lon, when)
             sun = sun_factor(elev, b["cloud"])
             if inp.pv_ratio is not None and k <= 3:
-                # Solpanelerna visar hur mycket sol det faktiskt är just nu; tonas ut mot modellen.
+                # The solar panels show how much sun there actually is right now; faded out towards the model.
                 sun = max(sun, clamp(inp.pv_ratio, 0.0, 1.0) * (1.0 - (k - 1) / 3.0))
             eff = b["temp"] - p.wind_coef * (b["wind"] or 0.0) + p.sun_gain * sun
             plan.append(
@@ -511,7 +511,7 @@ class Controller:
             future_eff = eff_weighted / eff_weight_sum
             s_ff = -self.gain() * slope * (future_eff - outdoor)
 
-        # Återkoppling (PI + derivata på innetemperaturen)
+        # Feedback (PI + derivative on the indoor temperature)
         error = p.target - control
         if abs(error) <= p.deadband:
             error_db = 0.0
@@ -522,7 +522,7 @@ class Controller:
         weight = curve_weight(outdoor)
         authority = int(clamp(self.authority, 1, p.authority_max))
         if self.lead_good and p.lead_auto:
-            # Verifierat bra prognos 8-12 h framåt: lite större spann (uppåt; nedåt har eget tak)
+            # Verified good forecast 8-12 h ahead: slightly larger range (upwards; downwards has its own limit)
             authority = min(p.authority_max, authority + 1)
         limit_supply = authority * max(weight, p.min_weight)
         saturated = abs(s_ff + s_fb_pre) >= limit_supply and (s_ff + s_fb_pre) * error_db > 0
@@ -531,7 +531,7 @@ class Controller:
         s_fb = p.kp * error_db + p.ki * self.integral - p.kd * trend
         s = s_ff + s_fb
 
-        # Skydd: värmen uppe går före värmen nere
+        # Guard: the heat upstairs comes before the heat downstairs
         applied_supply = 0.0 if inp.shadow else self.delta * weight
         up = inp.zone_up
         down = inp.zone_down
@@ -541,15 +541,15 @@ class Controller:
             if s < applied_supply:
                 s = applied_supply
                 blocked_by = "up_floor"
-                reasons.append(f"uppe är {up:.1f} °C (golv {p.up_min:.1f}), sänker inte")
+                reasons.append(f"upstairs is {up:.1f} °C (floor {p.up_min:.1f}), not lowering")
             if up < p.up_min and not (down is not None and down > p.down_max + 1.0):
                 s = max(s, applied_supply + 1.0)
-                reasons.append("uppe under golvet, höjer")
+                reasons.append("upstairs below the floor, raising")
         if down is not None and down > p.down_max and s > applied_supply:
             if up is None or up >= p.up_min:
                 s = applied_supply
                 blocked_by = "down_max"
-                reasons.append(f"nere är {down:.1f} °C (tak {p.down_max:.1f}), höjer inte")
+                reasons.append(f"downstairs is {down:.1f} °C (ceiling {p.down_max:.1f}), not raising")
 
         decision = Decision(
             status="shadow" if inp.shadow else "active",
@@ -571,11 +571,11 @@ class Controller:
             inp, slope, authority, s_fb, planned_now
         )
 
-        # Översätt till steg på minus12
+        # Translate into steps on minus12
         if weight < p.min_weight:
             decision.status = "idle"
             decision.blocked_by = "mild"
-            decision.reason = "För milt ute: kurvan har liten effekt, ingen ändring."
+            decision.reason = "Too mild outdoors: the curve has little effect, no change."
             decision.shift_supply = 0.0
             decision.recommended = inp.curve_baseline
             return decision
@@ -592,16 +592,16 @@ class Controller:
         if inp.shadow:
             return decision
 
-        # Skrivbegränsningar (endast i skarpt läge)
+        # Write limits (live mode only)
         current_delta = self.delta
         step = d_wanted - current_delta
         if abs(step) < 1:
             return decision
         if self.last_write and (now - self.last_write) < timedelta(minutes=p.min_write_minutes):
-            decision.reason += " Väntar på nästa skrivfönster."
+            decision.reason += " Waiting for the next write window."
             return decision
         step = int(clamp(step, -p.max_step, p.max_step))
-        # Uppe-golvet gäller även enskilda steg nedåt
+        # The upstairs floor also applies to individual steps down
         if step < 0 and blocked_by == "up_floor":
             return decision
         new_delta = current_delta + step
@@ -613,13 +613,13 @@ class Controller:
     def forecast_plan(
         self, inp: Inputs, slope: float, authority: int, s_fb: float, now_value: float
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Förväntad kurva för kommande timmar: det vi tror just nu.
+        """Expected curve for the coming hours: what we believe right now.
 
-        Framkoppling (prognosen) per timme plus dagens återkoppling som antas klinga av när
-        huset närmar sig målet (tidskonstant FB_TAU_HOURS). Stegen följer samma gränser som
-        den skarpa styrningen (spann, nedre tak, högst ``max_step`` steg i timmen). Planen
-        räknas om varje cykel, så den justeras när väder eller husets temperatur ändras.
-        Returnerar (tidsserie per timme, lista med planerade ändringar av minus12).
+        Feed-forward (the forecast) per hour plus today's feedback, which is assumed to fade out
+        as the house approaches the target (time constant FB_TAU_HOURS). The steps follow the same
+        limits as live control (range, lower limit, at most ``max_step`` steps per hour). The plan
+        is recalculated every cycle, so it adjusts when the weather or the house temperature changes.
+        Returns (hourly series, list of planned changes to minus12).
         """
         p = self.params
         horizon = max(1, int(p.plan_hours))
@@ -664,7 +664,7 @@ class Controller:
                 s_k = s_ff + s_fb * math.exp(-k / FB_TAU_HOURS)
                 target_delta = clamp(round(s_k / weight), low, authority)
             target = clamp(inp.curve_baseline + target_delta, inp.curve_min, inp.curve_max)
-            # Högst max_step steg per timme, som den skarpa styrningen
+            # At most max_step steps per hour, like live control
             value = value + clamp(target - value, -p.max_step, p.max_step)
             when = inp.now + timedelta(hours=k)
             series.append(
@@ -680,7 +680,7 @@ class Controller:
                 prev = value
         return series, changes
 
-    # -- adaptiv framförhållning -------------------------------------------
+    # -- adaptive forecast horizon -------------------------------------------
     def lead(self) -> float:
         p = self.params
         if p.lead_auto and self.lead_eff:
@@ -688,7 +688,7 @@ class Controller:
         return p.lead_hours
 
     def gain(self) -> float:
-        """Framkopplingens styrka: ökar när långa prognoser visat sig tillförlitliga."""
+        """Strength of the feed-forward: increases when long forecasts have proven reliable."""
         p = self.params
         if p.lead_auto and self.lead_good and self.lead_eff:
             frac = clamp((self.lead_eff - 4) / 8.0, 0.0, 1.0)
@@ -714,11 +714,11 @@ class Controller:
         )
 
     def adapt_lead(self, now: datetime, accuracy: dict[str, Any]) -> str | None:
-        """Välj framförhållning (4, 8 eller 12 h) efter uppmätt träffsäkerhet.
+        """Choose the forecast horizon (4, 8 or 12 h) from measured accuracy.
 
-        Startar på 8 h. Går upp en nivå när nästa nivå mätts bra (medelfel och bias inom
-        marginalen) och ner en nivå om nuvarande nivå blir klart sämre. Högst ett byte per 6 h.
-        Returnerar en kort förklaring när nivån ändras.
+        Starts at 8 h. Goes up one level when the next level has measured well (mean error and
+        bias within the margin) and down one level if the current level gets clearly worse. At
+        most one change per 6 h. Returns a short explanation when the level changes.
         """
         p = self.params
         if not p.lead_auto:
@@ -743,8 +743,8 @@ class Controller:
             self.lead_changed = now
             self.lead_good = False
             return (
-                f"Framförhållning ned till {self.lead_eff} h: medelfel {cur['mae']} °C "
-                f"på {ladder[idx]} h är över marginalen."
+                f"Forecast horizon down to {self.lead_eff} h: mean error {cur['mae']} °C "
+                f"at {ladder[idx]} h is above the margin."
             )
         if idx < len(ladder) - 1 and not bad:
             nxt = self._acc_for(accuracy, ladder[idx + 1])
@@ -753,32 +753,32 @@ class Controller:
                 self.lead_changed = now
                 self.lead_good = self._is_good(nxt)
                 return (
-                    f"Framförhållning upp till {self.lead_eff} h: medelfel {nxt['mae']} °C "
-                    f"(bias {nxt['bias']}) över {nxt['n']} prov är inom marginalen."
+                    f"Forecast horizon up to {self.lead_eff} h: mean error {nxt['mae']} °C "
+                    f"(bias {nxt['bias']}) over {nxt['n']} samples is within the margin."
                 )
         return None
 
-    # -- delar --------------------------------------------------------------
+    # -- parts --------------------------------------------------------------
     @staticmethod
     def _explain(
         d: Decision, reasons: list[str], inp: Inputs, future_eff: float | None, outdoor: float
     ) -> str:
         parts = []
         if d.control is not None and d.target is not None:
-            parts.append(f"Inne {d.control:.1f} °C, mål {d.target:.1f} °C.")
+            parts.append(f"Indoors {d.control:.1f} °C, target {d.target:.1f} °C.")
         if future_eff is not None:
             diff = future_eff - outdoor
             if abs(diff) >= 0.5:
                 parts.append(
-                    f"Prognosen ger {'varmare' if diff > 0 else 'kallare'} effektivt väder ({diff:+.1f} °C)."
+                    f"The forecast gives {'warmer' if diff > 0 else 'colder'} effective weather ({diff:+.1f} °C)."
                 )
         if reasons:
             joined = "; ".join(reasons)
             parts.append(joined[0].upper() + joined[1:] + ".")
         if d.delta == 0:
-            parts.append("Behåller grundkurvan.")
+            parts.append("Keeping the base curve.")
         else:
-            parts.append(f"Önskad förändring: {d.delta:+d} steg på kurvan.")
+            parts.append(f"Wanted change: {d.delta:+d} steps on the curve.")
         return " ".join(parts)
 
     def _trend(self, now: datetime, control: float) -> float:
@@ -806,7 +806,7 @@ class Controller:
             self.ticks.popleft()
 
     def evaluate_day(self, now: datetime, shadow: bool) -> None:
-        """Dagligt: den som visat att den klarar jobbet får större spann."""
+        """Daily: a controller that has shown it manages gets a larger range."""
         key = now.date().isoformat()
         if self.last_eval_date == key:
             return
@@ -814,7 +814,7 @@ class Controller:
         if shadow:
             return
         day = [t for t in self.ticks if now - t[0] <= timedelta(hours=24)]
-        if len(day) < 100:  # kräver ungefär 8 timmars data med 5 minuters takt
+        if len(day) < 100:  # requires roughly 8 hours of data at 5-minute intervals
             return
         score = sum(1 for _, ok, _ in day if ok) / len(day)
         violation_minutes = sum(5 for _, _, v in day if v)

@@ -24,7 +24,7 @@ def set_state(hass: HomeAssistant, entity_id: str, value: Any, **attrs: Any) -> 
 
 @pytest.fixture
 def writes(hass: HomeAssistant) -> list[float]:
-    """Fejkad CTS: number.set_value skriver till tillstånd och loggar anropet."""
+    """Fake CTS: number.set_value writes to state and logs the call."""
     calls: list[float] = []
 
     async def set_value(call: ServiceCall) -> None:
@@ -118,9 +118,9 @@ async def test_shadow_mode_is_default_and_never_writes(hass: HomeAssistant, worl
     status = hass.states.get(entity_id(hass, "sensor", entry, "status"))
     assert status.state == "shadow"
     assert coordinator.baseline_curve == 42.0
-    assert writes == []  # skuggläge skriver aldrig
+    assert writes == []  # shadow mode never writes
     rec = hass.states.get(entity_id(hass, "sensor", entry, "recommended_curve"))
-    assert float(rec.state) > 42.0  # men visar att den skulle höjt
+    assert float(rec.state) > 42.0  # but shows that it would have raised
 
 
 async def test_live_mode_raises_curve_when_upstairs_is_cold_then_restores(
@@ -139,9 +139,9 @@ async def test_live_mode_raises_curve_when_upstairs_is_cold_then_restores(
     )
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert writes, "ska ha höjt kurvan"
+    assert writes, "should have raised the curve"
     assert writes[-1] > 42.0
-    assert writes[-1] <= 42.0 + 4  # aldrig utanför spannet
+    assert writes[-1] <= 42.0 + 4  # never outside the range
     assert coordinator.controller.delta > 0
 
     # Av-switchen skriver tillbaka grundkurvan
@@ -175,7 +175,7 @@ async def test_restore_button(hass: HomeAssistant, world, writes) -> None:
     )
     await hass.async_block_till_done()
     await coordinator.async_refresh()
-    assert coordinator.shadow is True  # annars skulle regulatorn ändra kurvan igen
+    assert coordinator.shadow is True  # otherwise the controller would change the curve again
     assert writes[-1] == 42.0
     assert hass.states.get(CURVE).state == "42.0"
 
@@ -184,7 +184,7 @@ async def test_external_change_becomes_new_baseline(hass: HomeAssistant, world, 
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     assert coordinator.baseline_curve == 42.0
-    set_state(hass, CURVE, 40.0, min=20, max=90, step=1)  # användaren ändrar själv
+    set_state(hass, CURVE, 40.0, min=20, max=90, step=1)  # the user changes it themselves
     await coordinator.async_refresh()
     assert coordinator.baseline_curve == 40.0
     assert writes == []
@@ -196,7 +196,7 @@ async def test_failed_write_goes_back_to_shadow(hass: HomeAssistant, world, writ
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
 
-    # CTS som tar emot anropet men aldrig ändrar värdet (molnet slår inte igenom)
+    # CTS that accepts the call but never changes the value (the cloud does not take effect)
     async def ignore(call: ServiceCall) -> None:
         writes.append(float(call.data["value"]))
 
@@ -211,7 +211,7 @@ async def test_failed_write_goes_back_to_shadow(hass: HomeAssistant, world, writ
     )
     await coordinator.async_refresh()
     assert coordinator._pending is not None
-    # Spola fram tiden: verifieringen misslyckas två gånger
+    # Fast-forward time: the verification fails twice
     coordinator._pending["at"] -= timedelta(minutes=11)
     await coordinator.async_refresh()
     coordinator._pending["at"] -= timedelta(minutes=11)
@@ -240,7 +240,7 @@ async def test_unload_restores_baseline(hass: HomeAssistant, world, writes) -> N
 
 
 async def test_missing_inputs_retry_fast_then_recover(hass: HomeAssistant, world, writes) -> None:
-    """Efter omstart saknas ofta indata en stund: pluginet ska läsa om själv och läka."""
+    """After a restart inputs are often missing for a while: the plugin must refresh and heal itself."""
     from custom_components.fjarrvarme_tune.const import RETRY_FIRST, UPDATE_INTERVAL
 
     for entity in (DEFAULT_ENTITIES["zone_down"][0], *DEFAULT_ENTITIES["zone_up"]):
@@ -255,7 +255,7 @@ async def test_missing_inputs_retry_fast_then_recover(hass: HomeAssistant, world
     )
     assert coordinator.update_interval < UPDATE_INTERVAL
 
-    # Indata kommer tillbaka: nästa omläsning ger riktiga värden och normalt intervall
+    # Inputs come back: the next refresh gives real values and the normal interval
     set_state(hass, DEFAULT_ENTITIES["zone_down"][0], 21.5)
     for entity in DEFAULT_ENTITIES["zone_up"]:
         set_state(hass, entity, 21.0)
@@ -278,7 +278,7 @@ async def test_missing_forecast_source_is_retried_within_a_minute(
     coordinator._forecast_time = None
     now = dt_util.utcnow()
     forecasts = await coordinator._fetch_forecasts(now)
-    assert all(forecasts.values())  # båda källorna svarade: fullt cachad
+    assert all(forecasts.values())  # both sources answered: fully cached
     assert coordinator._forecast_time == now
     assert FORECAST_REFRESH > timedelta(minutes=1)
 
@@ -290,7 +290,7 @@ async def test_options_flow_opens_and_saves(hass: HomeAssistant, world, writes) 
     entry = await setup_entry(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == "form"
-    # Frontend serialiserar formuläret; det får inte kasta
+    # The frontend serializes the form; it must not raise
     voluptuous_serialize.convert(result["data_schema"], custom_serializer=cv.custom_serializer)
     from custom_components.fjarrvarme_tune.const import DEFAULT_OPTIONS
 

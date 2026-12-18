@@ -94,7 +94,7 @@ SENSORS: tuple[TuneSensorDescription, ...] = (
             "lead_hours": d.get("lead_hours"),
             "lead_good": d.get("lead_good"),
             "lead_auto": d.get("lead_auto"),
-            "note": "Förväntad kurva med dagens läge och prognos; räknas om varje cykel.",
+            "note": "Expected curve given the current situation and forecast; recalculated every cycle.",
         },
     ),
     TuneSensorDescription(
@@ -130,7 +130,7 @@ async def async_setup_entry(
 
 class TuneSensor(TuneEntity, SensorEntity):
     entity_description: TuneSensorDescription
-    # Stora listor ska inte fylla databasen
+    # Large lists should not fill the database
     _unrecorded_attributes = frozenset({"series", "changes", "history", "plan", "forecast_sources", "note"})
 
     def __init__(self, coordinator: TuneCoordinator, description: TuneSensorDescription) -> None:

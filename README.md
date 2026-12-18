@@ -2,160 +2,201 @@
 
 # Fjärrvärme Tune
 
-Väderstyrd finjustering av värmekurvan i en fjärrvärmecentral (CTS via MyUplink) i Home Assistant.
-Målet är att huset ska hålla den temperatur du satt i MyUplink med så lite fjärrvärme som möjligt,
-utan att värmen på övervåningen offras.
+🇸🇪 [Svensk version](README.sv.md)
 
-> **Experimentellt och för eget bruk.** Pluginet skriver till din värmecentral (en enda inställning,
-> se nedan). Det startar i **skuggläge** där det bara räknar och visar vad det skulle gjort.
-> Läs avsnittet [Säkerhet](#säkerhet) innan du slår på skarpt läge.
+Weather-driven fine tuning of the heating curve of a district heating unit (CTS via MyUplink) in
+Home Assistant. The goal is to keep the house at the temperature you set in MyUplink using as
+little district heating as possible, without sacrificing the heat upstairs.
 
-## Vad det gör
+> **Experimental and for personal use.** The plugin writes to your heating unit (a single setting,
+> see below). It starts in **shadow mode**, where it only calculates and shows what it would have
+> done. Read [Safety](#safety) before you turn on live mode.
 
-CTS-enheten räknar ut vattentemperaturen från en värmekurva (utetemperatur till framledning).
-Pluginet lämnar kurvan ifred och flyttar bara punkten **`minus12`** (vattentemperatur vid -12 °C ute)
-ett par steg upp eller ner runt *ditt* grundvärde. Hur mycket det flyttas bestäms av:
+## What it does
 
-- **Framkoppling:** väderprognoser (met.no, SMHI eller andra `weather`-entiteter) räknas om till en
-  *effektiv utetemperatur* med hänsyn till vind och sol. Kommer det varmare eller kallare väder ändras
-  kurvan i förväg, så att trögt golvvärmesystem inte överhettar huset.
-- **Återkoppling:** innetemperaturen i två zoner (golvvärme nere, radiatorer uppe) jämförs med målet.
-- **Skydd:** värmen uppe går före värmen nere. Pluginet sänker aldrig kurvan om det skulle göra det kallt
-  uppe, och höjer den om uppe hamnar under sitt golv. Är det för varmt nere men uppe precis klarar sig
-  får du en obalansvarning, för det löser du med golvdosor och element, inte med kurvan.
+The CTS unit calculates the water temperature from a heating curve (outdoor temperature to supply
+temperature). The plugin leaves the curve alone and only moves the **`minus12`** point (water
+temperature at -12 °C outdoors) a few steps up or down around *your* base value. How far it moves
+is decided by:
 
-Det som pluginet lär sig (version 0.1):
+- **Feed-forward:** weather forecasts (met.no, SMHI or any other `weather` entity) are converted to
+  an *effective outdoor temperature* that accounts for wind and sun. When warmer or colder weather
+  is coming the curve is changed in advance, so a slow floor heating system does not overheat the
+  house.
+- **Feedback:** the indoor temperature in two zones (floor heating downstairs, radiators upstairs)
+  is compared with the target.
+- **Guards:** the heat upstairs comes before the heat downstairs. The plugin never lowers the curve
+  if that would make it cold upstairs, and raises it if upstairs falls below its floor. If it is
+  too warm downstairs while upstairs is only just fine you get an imbalance warning, because that
+  is solved with floor-heating valves and radiators, not with the curve.
 
-- hur mycket varje väderkälla brukar ha fel jämfört med din egen utegivare, och hur mycket den ska väga
-- hur stort spann det får använda: det börjar med ±2 steg och får större spann först när det visat att
-  det klarar jobbet (innetemperaturen nära målet, uppe aldrig under golvet)
+What the plugin learns:
 
-Inte i 0.1: inlärning av husets värmetröghet, vind- och solkoefficienter (de är fasta förslag som kan
-ändras i inställningarna). Se [Vidare arbete](#vidare-arbete).
+- how wrong each weather source tends to be compared with your own outdoor sensor, and how much it
+  should weigh
+- how far ahead the forecast can be trusted (see [Automatic forecast horizon](#automatic-forecast-horizon))
+- how large a range it may use: it starts at ±2 steps and gets a larger range only once it has
+  shown it manages the job (indoor temperature near the target, upstairs never below the floor)
+
+Not learned yet: the thermal inertia of the house, and the wind and sun coefficients (they are
+fixed suggestions that can be changed in the options). See [Future work](#future-work).
 
 ## Installation (Marketplace)
 
-1. *Inställningar → Marketplace* (HACS) → ⋮ → *Anpassade repositorier* → lägg till `https://github.com/cmd85/fjarrvarme-tune`,
-   kategori *Integration*.
-2. Installera **Fjärrvärme Tune** och starta om Home Assistant.
-3. *Inställningar → Enheter & tjänster → Lägg till integration → Fjärrvärme Tune*.
-4. Välj entiteter. Guiden föreslår de som finns i det här huset:
+1. *Settings → Marketplace* (HACS) → ⋮ → *Custom repositories* → add
+   `https://github.com/cmd85/fjarrvarme-tune`, category *Integration*.
+2. Install **Fjärrvärme Tune** and restart Home Assistant.
+3. *Settings → Devices & services → Add integration → Fjärrvärme Tune*.
+4. Choose entities. The setup suggests the ones that exist in this house:
 
-| Fält | Förslag |
+| Field | Suggestion |
 |---|---|
-| Utegivare | `sensor.tallrisgatan_14_outdoor_temperature_sensor` |
-| Zon nere | `sensor.smoke_sensor_vardagsrum_temperature` |
-| Zon uppe | `sensor.smoke_sensor_junis_rum_temperature`, `sensor.smoke_sensor_albins_rum_temperature` (snitt) |
-| Bara logg | `sensor.smoke_sensor_sovrum_temperature` |
-| Väder | `weather.forecast_hem`, `weather.smhi_home` |
-| Kurva | `number.tallrisgatan_14_outdoorreduction_minus12` (och `_plus20`) |
-| Rumsbörvärde | `number.tallrisgatan_14_comfort_room_temperature` |
-| Solsensor (valfri) | t.ex. solpanelernas effekt |
+| Outdoor sensor | `sensor.tallrisgatan_14_outdoor_temperature_sensor` |
+| Zone downstairs | `sensor.smoke_sensor_vardagsrum_temperature` |
+| Zone upstairs | `sensor.smoke_sensor_junis_rum_temperature`, `sensor.smoke_sensor_albins_rum_temperature` (average) |
+| Log only | `sensor.smoke_sensor_sovrum_temperature` |
+| Weather | `weather.forecast_hem`, `weather.smhi_home` |
+| Curve | `number.tallrisgatan_14_outdoorreduction_minus12` (and `_plus20`) |
+| Room setpoint | `number.tallrisgatan_14_comfort_room_temperature` |
+| Sun sensor (optional) | e.g. the power of the solar panels |
 
-Vid första starten sparas **ditt nuvarande värde på `minus12` som grundkurva**.
+On first start **your current value of `minus12` is stored as the base curve**.
 
-## Så tar du i bruk
+## Getting started
 
-1. Låt pluginet gå i **skuggläge** några dagar. Titta på `Rekommenderad kurva (minus12)`,
-   `Önskad vattenförskjutning`, `Styrsignal` och attributen på `Status` (förklaring i klartext).
-2. Stämmer rekommendationerna med din magkänsla: stäng av **Skuggläge** (switchen). Nu skrivs kurvan.
-3. Av-switchen **Aktiverad** eller knappen **Återställ grundkurvan** skriver tillbaka grundkurvan direkt.
+1. Let the plugin run in **shadow mode** for a few days. Look at `Recommended curve (minus12)`,
+   `Wanted supply shift`, `Control signal` and the attributes of `Status` (a plain-text explanation).
+2. If the recommendations match your gut feeling, turn off **Shadow mode** (the switch). From then
+   on the curve is written.
+3. The **Enabled** switch (turn it off) or the **Restore base curve** button writes the base curve
+   back immediately.
 
-## Entiteter
+## Entities
 
-| Entitet | Betydelse |
+| Entity | Meaning |
 |---|---|
-| `Status` | `shadow`, `active`, `idle` (milt väder), `inputs_missing`, `error`, `disabled`. Attribut: förklaring, grundkurva, senaste skrivning |
-| `Styrsignal`, `Måltemperatur`, `Zon nere`, `Zon uppe` | Det pluginet styr efter |
-| `Rekommenderad kurva (minus12)`, `Förskjutning (steg)` | Vad det vill sätta kurvan till |
-| `Önskad vattenförskjutning` | Samma sak uttryckt i grader vatten |
-| `Effektiv utetemperatur (prognos)` | Vädret de närmaste timmarna med vind och sol inräknat. Attribut: plan och prognosfel per källa |
-| `Spann (steg)` | Hur stort spann pluginet har förtjänat |
-| `Obalans nere/uppe` | På när zonerna legat långt isär länge |
-| Switch `Aktiverad`, `Skuggläge` | Av respektive påslag av skarp styrning |
-| Knapp `Återställ grundkurvan`, `Glöm inlärt` | Återställer och går till skuggläge / nollställer inlärning |
+| `Status` | `shadow`, `active`, `idle` (mild weather), `inputs_missing`, `error`, `disabled`. Attributes: explanation, base curve, last write |
+| `Control signal`, `Target temperature`, `Zone downstairs`, `Zone upstairs` | What the plugin controls on |
+| `Recommended curve (minus12)`, `Curve shift (steps)` | What it wants to set the curve to |
+| `Wanted supply shift` | The same thing expressed in degrees of water temperature |
+| `Effective outdoor temperature (forecast)` | The weather for the next hours including wind and sun. Attributes: plan and forecast error per source |
+| `Range (steps)` | How large a range the plugin has earned |
+| `Zone imbalance` | On when the zones have been far apart for a long time |
+| Switches `Enabled`, `Shadow mode` | Turn live control off / on |
+| Buttons `Restore base curve`, `Forget learned data` | Restore and go to shadow mode / reset learning |
+| `Next planned curve change` | When the next change is expected; attributes hold the plan and history (see below) |
 
-Inställningar (kugghjulet på integrationen): följ börvärdet i värmecentralen eller eget mål, lägsta
-temperatur uppe (standard 0,5 °C under målet), högsta nere (standard 2 °C över), vikt mellan zonerna,
-största spann (standard 4 steg), prognoshorisont, framkoppling, vind och sol.
+Options (the gear on the integration): follow the setpoint in the heating unit or use your own
+target, minimum temperature upstairs (default 0.5 °C below target), maximum downstairs (default
+2 °C above), weight between the zones, largest raise and largest lowering of the curve, forecast
+horizon, feed-forward, wind and sun.
 
+## Range: more upwards, limited downwards
 
-## Plan framåt (diagram)
+Two separate settings control how far the curve may move from your base curve:
 
-Sensorn **Nästa planerade kurvändring** visar när pluginet nästa gång väntas ändra `minus12`. I attributen finns:
+- **Largest raise** (`authority_max`, default 4): the plugin starts at +2 and gets up to this value
+  only once it has shown it manages the job.
+- **Largest lowering** (`down_max_steps`, default 2): a hard limit downwards. With a base curve of
+  42 the curve never goes below 40, however much range the plugin has earned. Set 0 if the base
+  curve should be the floor.
 
-- `series`: en post per timme över hela prognoshorisonten (ca 48 h) med prognosticerad utetemperatur, effektiv temperatur (med vind och sol) och planerad `minus12`. Första posten är "nu".
-- `changes`: listan över planerade ändringar, till exempel `39 → 41` klockan 03.
-- `history`: det som hände, per timme de senaste 48 timmarna.
-- `baseline_curve`: din grundkurva.
+## Automatic forecast horizon
 
-Planen visar **vad pluginet tror just nu**: prognosen per timme plus dagens återkoppling från husets temperatur, som antas klinga av när huset närmar sig målet. Den följer samma gränser som den skarpa styrningen (spann, nedre tak, högst två steg i timmen) och räknas om varje cykel. När väder eller husets temperatur ändras ändras alltså planen med dem.
+The plugin chooses how far ahead it trusts the forecast, based on what it has actually measured at
+your house (`forecast_accuracy`: mean error and bias per horizon: 3, 6, 8, 12 and 24 h).
 
-För att se den som diagram: installera `apexcharts-card` via Marketplace (Frontend) och klistra in [`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) som ett manuellt kort. Grafen visar tre linjer: utetemperatur (verklig bakåt, prognos framåt), kurvans faktiska värde och planerad kurva. Byt entitets-ID om dina inte börjar på `tvattstuga_`.
+- **Start:** 8 hours.
+- **Up to 12 h:** when the forecast 12 h ahead has been measured on at least 8 samples and the mean
+  error is at most `mae_limit` (default 0.8 °C) with a bias of at most 75 % of that. Earliest about
+  a day after installation.
+- **Down one level:** if the current level becomes clearly worse (mean error above 1.5 times the
+  limit). At most one change per 6 hours.
+- **Reward for a verified good horizon (8 h or more):** feed-forward becomes up to 40 % stronger at
+  12 h, and the range from the base curve becomes one step larger, in both directions. The lower
+  limit (`down_max_steps`) always applies, so the curve never goes below what you have set.
+- Turn off `lead_auto` to use a fixed horizon (`lead_hours`) instead.
 
-Attributet `forecast_accuracy` ger prognosens medelfel (`mae`) och bias per horisont.
+What the plugin has chosen is shown on the sensor "Next planned curve change" (`lead_hours`,
+`lead_good`, `lead_auto`).
 
-## Säkerhet
+## Plan ahead (chart)
 
-- Pluginet skriver **bara** till `minus12`, högst en gång per 30 minuter, högst 2 steg i taget och aldrig
-  längre än ±spannet från grundkurvan. Efter varje skrivning kontrolleras att värdet slagit igenom
-  (MyUplink är molnbaserat och kan ta emot ett värde utan att tillämpa det). Slår det inte igenom efter
-  två försök går pluginet tillbaka till skuggläge och skickar en avisering.
-- Ändrar du kurvan själv i MyUplink blir det nya värdet din nya grundkurva.
-- Grundkurvan skrivs tillbaka när pluginet stängs av, tas bort, laddas om, eller när Home Assistant
-  stängs ner kontrollerat. Saknas indata i över en timme återställs den också.
-- **Kraschar Home Assistant eller tappar kontakt med molnet blir kurvan kvar på senaste värdet.** Det är
-  som mest ±spannet (standard max ±4 steg) från din grundkurva.
-- CTS-enheten har sin egen rumsregulator (ROT10) som också reagerar på innetemperaturen. Pluginet är
-  avsiktligt långsamt (en justering per halvtimme) för att inte bråka med den.
+The sensor **Next planned curve change** shows when the plugin next expects to change `minus12`.
+Its attributes hold:
 
-## Vad pluginet inte kan
+- `series`: one entry per hour over the whole forecast horizon (about 48 h) with forecast outdoor
+  temperature, effective temperature (with wind and sun) and planned `minus12`. The first entry is
+  "now".
+- `changes`: the list of planned changes, for example `39 → 41` at 03:00.
+- `history`: what happened, per hour for the last 48 hours.
+- `baseline_curve`: your base curve.
 
-- Mäta fjärrvärmeförbrukningen. Det finns ingen kWh-mätare kopplad. Besparingen visas därför som
-  minskad överhettning (innetemperatur nära målet), inte som kWh.
-- Jämna ut skillnaden mellan rum. Den avgörs av element och golvdosor.
-- Styra varmvatten.
+The plan shows **what the plugin believes right now**: the forecast per hour plus today's feedback
+from the house temperature, which is assumed to fade out as the house approaches the target. It
+follows the same limits as live control (range, lower limit, at most two steps per hour) and is
+recalculated every cycle, so it changes when the weather or the house temperature changes.
 
-## Utveckling
+To see it as a chart, install `apexcharts-card` via Marketplace (Frontend) and paste
+[`dashboards/plan-card.yaml`](dashboards/plan-card.yaml) as a manual card. The chart shows three
+lines: outdoor temperature (actual in the past, forecast ahead), the actual curve value and the
+planned curve. Change the entity IDs if yours do not start with `tvattstuga_`.
+
+The attribute `forecast_accuracy` gives the mean error (`mae`) and bias of the forecast per
+horizon.
+
+## After a restart
+
+Right after a restart MyUplink and the weather integrations often have not started yet. The plugin
+then heals itself: it waits for Home Assistant to finish starting, retries after 30 seconds and then
+ever less often (30 s, 1, 2, 4 and 5 min) until all inputs exist, and a missing weather source is
+fetched again after one minute instead of fifteen. Meanwhile the status is `inputs_missing`. The
+curve is restored to your base curve when Home Assistant restarts, and the plugin sets it again as
+soon as inputs exist and it is needed.
+
+## Safety
+
+- The plugin writes **only** to `minus12`, at most once per 30 minutes, at most 2 steps at a time,
+  and never further than the range from the base curve. After every write it checks that the value
+  took effect (MyUplink is cloud-based and may accept a value without applying it). If it does not
+  take effect after two attempts the plugin goes back to shadow mode and sends a notification.
+- If you change the curve yourself in MyUplink, the new value becomes your new base curve.
+- The base curve is written back when the plugin is turned off, removed or reloaded, or when Home
+  Assistant shuts down in a controlled way. It is also restored if inputs are missing for more than
+  an hour.
+- **If Home Assistant crashes or loses contact with the cloud the curve stays at its last value.**
+  That is at most the range (default maximum ±4 steps) from your base curve.
+- The CTS unit has its own room controller (ROT10) that also reacts to the indoor temperature. The
+  plugin is deliberately slow (one adjustment per half hour) so as not to fight it.
+
+## What the plugin cannot do
+
+- Measure district heating consumption. No kWh meter is connected, so the saving shows up as
+  reduced overheating (indoor temperature near the target), not as kWh.
+- Even out the difference between rooms. That is decided by radiators and floor-heating valves.
+- Control hot water.
+
+## Development
 
 ```bash
 pip install pytest pytest-homeassistant-custom-component
 pytest
 ```
 
-`engine.py` är ren Python utan beroenden till Home Assistant och testas separat. Integrationstesterna
-körs mot Home Assistants testinstans (testat mot 2026.2.3).
+`engine.py` is pure Python with no dependency on Home Assistant and is tested separately. The
+integration tests run against the Home Assistant test instance (tested against 2026.2.3).
 
-## Vidare arbete
+Releases are created automatically: bump `version` in `manifest.json`, add a section for it to
+`CHANGELOG.md` and push to `main`. The release workflow publishes the tag `v<version>` with the
+changelog section as release notes.
 
-- Lära husets värmetröghet och förstärkning per zon (idag fasta antaganden)
-- Lära vind- och solkoefficienter ur historiken
-- Valfri kWh-mätning (M-bus) så att besparingen kan mätas på riktigt
-- Fler spakar (`plus20`, `komp_knee`, sommaravstängning) om det visar sig behövas
+## Future work
 
-## Licens
+- Learn the thermal inertia of the house and the gain per zone (fixed assumptions today)
+- Learn the wind and sun coefficients from the history
+- Optional kWh metering (M-bus) so that the saving can be measured for real
+- More levers (`plus20`, `komp_knee`, summer shutoff) if they turn out to be needed
+
+## License
 
 MIT
-
-## Spann: mer uppåt, begränsat nedåt
-
-Två separata inställningar styr hur långt kurvan får flyttas från din grundkurva:
-
-- **Största höjning** (`authority_max`, standard 4): pluginet börjar på +2 och får upp till detta värde först när det visat att det klarar jobbet.
-- **Största sänkning** (`down_max_steps`, standard 2): hårt tak nedåt. Med grundkurva 42 går kurvan aldrig under 40, hur mycket mandat pluginet än har tjänat in. Sätt 0 om grundkurvan ska vara golv.
-
-## Automatisk framförhållning
-
-Pluginet väljer själv hur långt fram det litar på prognosen, utifrån vad det faktiskt uppmätt hos dig (`forecast_accuracy`, medelfel och bias per horisont: 3, 6, 8, 12 och 24 h).
-
-- **Start:** 8 timmar.
-- **Upp till 12 h:** när prognosen 12 h fram mätts på minst 8 prov och medelfelet är högst `mae_limit` (standard 0,8 °C) med bias högst 75 % av det. Tidigast ca ett dygn efter installation.
-- **Ned en nivå:** om nuvarande nivå blir klart sämre (medelfel över 1,5 gånger gränsen). Högst ett byte per 6 timmar.
-- **Belöning för verifierat bra framförhållning (8 h eller mer):** framkopplingen blir upp till 40 % starkare vid 12 h, och spannet från grundkurvan blir ett steg större, i båda riktningarna. Det nedre taket (`down_max_steps`, standard 2 steg under grundkurvan) gäller alltid, så kurvan går aldrig under det du ställt in.
-- Stäng av `lead_auto` för att i stället ha en fast horisont (`lead_hours`).
-
-Vad pluginet valt syns på sensorn "Nästa planerade kurvändring" (`lead_hours`, `lead_good`, `lead_auto`).
-
-## Efter omstart
-
-Direkt efter en omstart har MyUplink och väderintegrationerna ofta inte hunnit starta. Pluginet läser då om av sig själv: det väntar på att Home Assistant är klart, försöker igen efter 30 sekunder och sedan allt glesare (30 s, 1, 2, 4 och 5 min) tills alla indata finns, och en väderkälla som saknas hämtas om efter en minut i stället för femton. Under tiden visas status `inputs_missing`. Kurvan är återställd till din grundkurva när Home Assistant startar om, och pluginet sätter den igen så fort indata finns och det behövs.
