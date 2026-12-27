@@ -42,6 +42,7 @@ from .const import (
     OPT_UP_MIN_OFFSET,
     OPT_WEIGHT_DOWN,
     OPT_WIND_COEF,
+    KEEP_ON_RESTART,
     STALE_RESTORE_AFTER,
     STORAGE_VERSION,
     RETRY_FIRST,
@@ -86,6 +87,7 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.shadow = True  # shadow mode is the default
         self.baseline_curve: float | None = None
         self.baseline_warm: float | None = None
+        self._restore_on_start = False
         self.pv_peak: float = 0.0
         self.last_decision: Decision | None = None
         self.status = "starting"
@@ -149,12 +151,25 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.pv_peak = float(data.get("pv_peak", 0.0))
         self.controller.load(data.get("controller", {}))
         self.recorder.load(data.get("recorder", {}))
+        # Short restart: keep the tuned curve. Longer gap (or unknown): go back to the base curve
+        # on the first cycle, because the plan the curve was based on is stale.
+        last_seen = dt_util.parse_datetime(data.get("last_seen") or "")
+        gap_ok = last_seen is not None and dt_util.utcnow() - last_seen <= KEEP_ON_RESTART
+        self._restore_on_start = self.controller.delta != 0 and not gap_ok
+        if self.controller.delta != 0:
+            _LOGGER.info(
+                "Restart: %s",
+                "keeping the tuned curve (short gap)"
+                if gap_ok
+                else "gap longer than 10 minutes, the base curve will be restored",
+            )
         await self._init_baseline()
 
     def _payload(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
             "shadow": self.shadow,
+            "last_seen": dt_util.utcnow().isoformat(),
             "baseline_curve": self.baseline_curve,
             "baseline_warm": self.baseline_warm,
             "pv_peak": self.pv_peak,
@@ -290,6 +305,8 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.controller.params = self._params(target)
         if self.baseline_curve is None:
             await self._init_baseline()
+        if self._restore_on_start and await self.async_restore_baseline():
+            self._restore_on_start = False
 
         current = self._num(self._cfg[CONF_CURVE])
         down = self._avg(self._cfg[CONF_ZONE_DOWN])
@@ -507,7 +524,14 @@ class TuneCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.async_request_refresh()
 
     async def async_on_stop(self, _event: Event | None = None) -> None:
-        """When Home Assistant shuts down: try to leave the curve as the user had it."""
+        """Home Assistant is shutting down: only save, the tuned curve is kept for a short restart.
+
+        On the next start the base curve is restored if the gap was longer than KEEP_ON_RESTART.
+        """
+        await self.async_save_now()
+
+    async def async_on_unload(self) -> None:
+        """The integration is unloaded or removed: leave the curve as the user had it."""
         if self.controller.delta != 0:
             await self.async_restore_baseline()
         await self.async_save_now()

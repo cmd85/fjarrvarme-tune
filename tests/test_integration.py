@@ -1,4 +1,4 @@
-"""Integrationstester mot en riktig (testinstans av) Home Assistant."""
+"""Integration tests against a real (test instance of) Home Assistant."""
 
 from __future__ import annotations
 
@@ -299,3 +299,55 @@ async def test_options_flow_opens_and_saves(hass: HomeAssistant, world, writes) 
     )
     assert result["type"] == "create_entry"
     assert entry.options["down_max_steps"] == 3
+
+
+async def _live_with_delta(hass: HomeAssistant):
+    set_state(hass, DEFAULT_ENTITIES["zone_up"][0], 19.0)
+    set_state(hass, DEFAULT_ENTITIES["zone_up"][1], 19.0)
+    entry = await setup_entry(hass)
+    coordinator = entry.runtime_data
+    await hass.services.async_call(
+        "switch",
+        "turn_off",
+        {"entity_id": entity_id(hass, "switch", entry, "shadow")},
+        blocking=True,
+    )
+    await coordinator.async_refresh()
+    assert coordinator.controller.delta > 0
+    return entry, coordinator
+
+
+async def _restart_coordinator(hass: HomeAssistant, entry, gap: timedelta):
+    """Simulate a Home Assistant restart after `gap`: save, age the stored timestamp, load anew."""
+    from custom_components.fjarrvarme_tune.coordinator import TuneCoordinator
+
+    old = entry.runtime_data
+    await old.async_on_stop()  # what a shutdown does
+    data = await old._store.async_load()
+    data["last_seen"] = (dt_util.utcnow() - gap).isoformat()
+    await old._store.async_save(data)
+    new = TuneCoordinator(hass, entry)
+    await new.async_setup()
+    return new
+
+
+async def test_short_restart_keeps_tuned_curve(hass: HomeAssistant, world, writes) -> None:
+    entry, coordinator = await _live_with_delta(hass)
+    tuned = hass.states.get(CURVE).state
+    n_writes = len(writes)
+    new = await _restart_coordinator(hass, entry, timedelta(minutes=5))
+    assert hass.states.get(CURVE).state == tuned  # shutdown did not restore the base curve
+    assert new.controller.delta == coordinator.controller.delta
+    await new.async_refresh()
+    assert new.controller.delta > 0
+    assert hass.states.get(CURVE).state != "42.0"
+    assert len(writes) >= n_writes
+
+
+async def test_long_restart_restores_base_curve(hass: HomeAssistant, world, writes) -> None:
+    entry, _ = await _live_with_delta(hass)
+    n_writes = len(writes)
+    new = await _restart_coordinator(hass, entry, timedelta(minutes=30))
+    await new.async_refresh()
+    # The base curve is written first (the controller may then raise it again, upstairs is cold).
+    assert writes[n_writes] == 42.0

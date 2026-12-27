@@ -151,8 +151,10 @@ Right after a restart MyUplink and the weather integrations often have not start
 then heals itself: it waits for Home Assistant to finish starting, retries after 30 seconds and then
 ever less often (30 s, 1, 2, 4 and 5 min) until all inputs exist, and a missing weather source is
 fetched again after one minute instead of fifteen. Meanwhile the status is `inputs_missing`. The
-curve is restored to your base curve when Home Assistant restarts, and the plugin sets it again as
-soon as inputs exist and it is needed.
+tuned curve is **kept** over a normal restart: if the plugin was last active at most 10 minutes before
+the start, nothing is written and it carries on from where it was. After a longer gap (or after a
+crash) the base curve is restored on the first cycle and the plugin sets it again as soon as inputs
+exist and it is needed.
 
 ## Safety
 
@@ -161,9 +163,9 @@ soon as inputs exist and it is needed.
   took effect (MyUplink is cloud-based and may accept a value without applying it). If it does not
   take effect after two attempts the plugin goes back to shadow mode and sends a notification.
 - If you change the curve yourself in MyUplink, the new value becomes your new base curve.
-- The base curve is written back when the plugin is turned off, removed or reloaded, or when Home
-  Assistant shuts down in a controlled way. It is also restored if inputs are missing for more than
-  an hour.
+- The base curve is written back when the plugin is turned off, removed or reloaded, and after a
+  restart that took longer than 10 minutes. It is also restored if inputs are missing for more than
+  an hour. A short restart keeps the tuned curve.
 - **If Home Assistant crashes or loses contact with the cloud the curve stays at its last value.**
   That is at most the range (default maximum ±4 steps) from your base curve.
 - The CTS unit has its own room controller (ROT10) that also reacts to the indoor temperature. The

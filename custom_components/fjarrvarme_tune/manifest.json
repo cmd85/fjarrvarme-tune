@@ -10,7 +10,7 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/cmd85/fjarrvarme-tune/issues",
   "requirements": [],
-  "version": "0.3.6",
+  "version": "0.3.7",
   "categories": [
     "climate.thermostats_heating"
   ]

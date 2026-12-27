@@ -26,7 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool
         entry.async_on_unload(
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _refresh_when_started)
         )
-    # Leave the curve as the user had it when Home Assistant shuts down.
+    # On shutdown only save; a short restart keeps the tuned curve (see KEEP_ON_RESTART).
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, coordinator.async_on_stop)
     )
@@ -36,7 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool
 async def async_unload_entry(hass: HomeAssistant, entry: TuneConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        await entry.runtime_data.async_on_stop()
+        await entry.runtime_data.async_on_unload()
     return unload_ok
 
 

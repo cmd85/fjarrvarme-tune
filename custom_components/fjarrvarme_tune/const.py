@@ -71,6 +71,8 @@ RETRY_FIRST = timedelta(seconds=30)  # first retry when inputs are missing (e.g.
 FORECAST_REFRESH = timedelta(minutes=15)
 VERIFY_AFTER = timedelta(minutes=10)
 STALE_RESTORE_AFTER = timedelta(minutes=60)
+# After a Home Assistant restart the tuned curve is kept if the plugin was last seen at most this long ago.
+KEEP_ON_RESTART = timedelta(minutes=10)
 WRITE_TIMEOUT = 30
 STORAGE_VERSION = 1
 

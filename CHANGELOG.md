@@ -3,6 +3,12 @@
 All notable changes to Fjärrvärme Tune. The release workflow publishes the section matching the
 version in `manifest.json` as the GitHub release notes, so add a section here for every new version.
 
+## [0.3.7]
+- A normal Home Assistant restart no longer resets the curve. The plugin keeps the tuned curve if it
+  was last active at most 10 minutes before the start. After a longer gap (or an unknown gap, e.g. a
+  crash) the base curve is restored on the first cycle, since the plan it was based on is stale.
+- Shutting down no longer writes the base curve. Unloading or removing the integration still does.
+
 ## [0.3.6]
 - English is now the default everywhere: README (Swedish version kept as `README.sv.md`), log and
   status messages, code comments, tests and the dashboard card.
