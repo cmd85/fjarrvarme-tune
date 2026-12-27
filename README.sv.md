@@ -104,8 +104,9 @@ Attributet `forecast_accuracy` ger prognosens medelfel (`mae`) och bias per hori
   (MyUplink är molnbaserat och kan ta emot ett värde utan att tillämpa det). Slår det inte igenom efter
   två försök går pluginet tillbaka till skuggläge och skickar en avisering.
 - Ändrar du kurvan själv i MyUplink blir det nya värdet din nya grundkurva.
-- Grundkurvan skrivs tillbaka när pluginet stängs av, tas bort, laddas om, eller när Home Assistant
-  stängs ner kontrollerat. Saknas indata i över en timme återställs den också.
+- Grundkurvan skrivs tillbaka när pluginet stängs av, tas bort eller laddas om, och efter en omstart
+  som tagit längre än 10 minuter. Saknas indata i över en timme återställs den också. En kort
+  omstart behåller den justerade kurvan.
 - **Kraschar Home Assistant eller tappar kontakt med molnet blir kurvan kvar på senaste värdet.** Det är
   som mest ±spannet (standard max ±4 steg) från din grundkurva.
 - CTS-enheten har sin egen rumsregulator (ROT10) som också reagerar på innetemperaturen. Pluginet är
